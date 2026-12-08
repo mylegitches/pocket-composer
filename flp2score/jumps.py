@@ -105,8 +105,10 @@ def fix_mscx(text: str) -> tuple[str, int]:
                 groups[-1].append(b)
             else:
                 groups.append([b])
-        for g in groups:
-            signs.setdefault(max(g, key=lambda b: (by_bar[b], -b)), []).append(k)
+        # A piece has one of each sign. Parts read off a scan can disagree by more than a bar or two (a bar
+        # the note reader missed); keep the spot most of them agree on.
+        g = max(groups, key=lambda g: (sum(by_bar[b] for b in g), -g[0]))
+        signs.setdefault(max(g, key=lambda b: (by_bar[b], -b)), []).append(k)
     made = sum(len(v) for v in signs.values())
     if not made:
         return text, 0

@@ -5,6 +5,7 @@
                     endpoint when there is one (assist.plan_pages), else by OCR of the page
                     headers (split.detect). Saved as parts.json next to the upload; editable.
 3. omr.recognise    homr (local deep-learning OMR) reads the notes, one page at a time (cached)
+   scanmarks        segno / coda / To Coda / D.S. / D.C. / Fine read off the page into the bars (homr skips them)
 4. PartBuilder      clean-up per part: clef/key repair, multi-bar rests, bar lengths, instrument
 5. export           full score + one file per part, through the MuseScore command line
 """
@@ -19,6 +20,7 @@ from musescore_maker import instruments, multirest, omr, pages, split
 from musescore_maker.musicxml import PartBuilder, load_measures, write_score
 
 from . import convert as conv
+from . import scanmarks
 
 PLAN_FILE = "parts.json"
 FULL_SCORE = "Full score"  # a part made of full-score pages (several instruments per system)
@@ -158,6 +160,11 @@ def process(src_dir: Path, work: Path, out_dir: Path, stem: str, formats: list[s
             if inst.staves == 1:
                 hits = multirest.detect(page_files[n - 1], omr.staff_file(xml), split.get_ocr())
                 multirest.apply(measures, hits)
+                try:  # segno / coda / D.S.: homr doesn't read them
+                    signs = scanmarks.detect(page_files[n - 1], omr.staff_file(xml), split.get_ocr())
+                    scanmarks.apply(measures, signs, log=lambda m: log(f"Page {n}: {m.strip()}"))
+                except Exception as e:  # never lose the notes over a repeat sign
+                    log(f"Page {n}: couldn't look for repeat signs ({e})")
             page_measures.append(measures)
         measures = PartBuilder(inst, part.clef, part.fifths, log=lambda m: log(m.strip())).build(page_measures)
         if measures:
