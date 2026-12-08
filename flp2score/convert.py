@@ -35,6 +35,10 @@ def export_file(src: Path, out_dir: Path, stem: str, formats: list[str], preview
         fmts.append("svg")
     if not previews:
         fmts = [f for f in fmts if f != "svg"]
+    # Segno / coda / D.S. written as plain text play straight through: make them real first.
+    from . import jumps
+
+    src = jumps.playable(src, out_dir / "_work")
     targets = [out_dir / f"{stem}.{f}" for f in fmts if f != "gp5"]
     extras = []  # for the Play screen; not reported as missing if MuseScore skips them
     if previews and "mp3" in fmts:

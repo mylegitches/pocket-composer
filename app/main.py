@@ -35,6 +35,7 @@ from pydantic import BaseModel
 from flp2score import ai, aitest, arrange, assist, catalogue, export, flp, mapping, playback, preview, sheet
 from flp2score import parts as print_parts
 from flp2score.convert import FORMATS, convert, export_file
+from flp2score import jumps
 from flp2score.score import fix_tuplets_file
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,7 +50,7 @@ DEFAULT_FAVORITES = ["piano", "strings", "violoncello", "contrabass", "electric-
                      "saw-synth", "pad-synth", "drumset"]
 
 SCAN_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp", ".heic", ".heif"}
-SCORE_EXTS = {".musicxml", ".mxl", ".xml", ".mid", ".midi"}
+SCORE_EXTS = {".mscz", ".musicxml", ".mxl", ".xml", ".mid", ".midi"}
 TAB_EXTS = {".html", ".htm", ".json"}
 UPLOAD_EXTS = {".flp"} | SCAN_EXTS | SCORE_EXTS | TAB_EXTS
 META_FILES = {"parts.json", "mode.json", "mapping.json", "tracks.json"}  # our own files in a project folder
@@ -1312,6 +1313,14 @@ def _run_job(j: dict, log, progress) -> dict | None:
         progress(0.05)
         if src.suffix == ".musicxml" and fix_tuplets_file(src):
             log("Fixed triplet brackets MuseScore could not read.")
+        if src.suffix == ".mscz" and (n := jumps.fix_mscz(src)):
+            # Made before the fix: everything Play uses was rendered straight through, so it all goes.
+            log(f"Made {n} written repeat sign(s) (segno, coda, D.S.…) play.")
+            for old in [out_dir / f"{stem}.mp3", out_dir / f"{stem}.spos", playback.mpos(out_dir, stem),
+                        playback.play_mid(out_dir, stem), *out_dir.glob(f"{stem}-*.svg"),
+                        playback.strip_dir(out_dir) / playback.STRIP_VERSION,
+                        playback.strip_dir(out_dir) / playback.STEMS_VERSION]:
+                old.unlink(missing_ok=True)
         if not _base_play_ready(out_dir, stem):
             log(f"MuseScore: laying out {src.name} for playback…")
             # Pages, note and bar positions and the instrument MIDI all come from the same score, so they line up.

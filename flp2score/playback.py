@@ -14,8 +14,9 @@ import statistics
 import struct
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.sax.saxutils import escape
 
-from . import export
+from . import export, jumps
 
 PLAY_DIR = "_play"
 SCALE = 12  # MuseScore writes .spos/.mpos coordinates at 12x the SVG pages' units
@@ -317,33 +318,52 @@ def _tempo_marks(root: ET.Element) -> dict[int, list[tuple[float, ET.Element]]]:
                 elif el.tag == "forward" and el.findtext("duration"):
                     t += float(el.findtext("duration"))
                 elif el.tag in ("direction", "sound"):
+                    sign = _sign(el)
                     snd = el if el.tag == "sound" else el.find("sound")
-                    if snd is None or snd.get("tempo") is None:
+                    if not sign and (snd is None or snd.get("tempo") is None):
                         continue
                     off = t + float(el.findtext("offset") or 0)
                     q = round(off / div, 4)
-                    key = (mi, q, snd.get("tempo"))
+                    key = (mi, sign) if sign else (mi, q, snd.get("tempo"))
                     if key not in seen:
                         seen.add(key)
                         marks.setdefault(mi, []).append((q, el))
     return marks
 
 
+def _sign(el: ET.Element) -> str | None:
+    """A direction that is a repeat sign (segno, coda, To Coda, D.S. al Coda...): which one, else None."""
+    if el.tag != "direction":
+        return None
+    for x in el.iter():
+        if x.tag in ("segno", "coda"):
+            return x.tag
+        if x.tag in ("words", "symbol") and (x.text or "").strip():
+            txt = escape(x.text.strip())
+            k = jumps._key(f"<text><sym>{txt}</sym></text>" if x.tag == "symbol" else f"<text>{txt}</text>")
+            if k:
+                return k
+    return None
+
+
 def _add_tempo(part: ET.Element, marks: dict[int, list[tuple[float, ET.Element]]]) -> None:
     """Copy the score's tempo marks into a part that lacks them, at the same beat of the same bar."""
     has = {mi for mi, m in enumerate(part.findall("measure"))
            if any(s.get("tempo") is not None for s in m.iter("sound"))}
+    signed = {mi for mi, m in enumerate(part.findall("measure")) if any(_sign(d) for d in m.findall("direction"))}
     div = 1.0
     for mi, m in enumerate(part.findall("measure")):
         for a in m.findall("attributes"):
             if a.findtext("divisions"):
                 div = float(a.findtext("divisions"))
-        if mi in has or mi not in marks:
+        if mi not in marks:
             continue
         at = 0  # after the bar's own print/attributes, before its notes
         while at < len(m) and m[at].tag in ("print", "attributes"):
             at += 1
         for q, el in marks[mi]:
+            if (mi in signed) if _sign(el) else (mi in has):
+                continue
             new = copy.deepcopy(el)
             for o in new.findall("offset"):
                 new.remove(o)
@@ -404,8 +424,13 @@ def make_stems(src: Path, out_dir: Path, log=print) -> list[dict]:
         xml = d / f"part-{i}.musicxml"
         xml.write_bytes(data)
         mp3 = d / f"stem-{i}.mp3"
-        export.convert(xml, [mp3])
+        # Repeat signs come back from MusicXML as plain text: make them real again, or this part alone
+        # would play straight through while the full mix takes the D.S.
+        play = jumps.playable(xml, d / "_jumps")
+        export.convert(play, [mp3])
         xml.unlink(missing_ok=True)
+        if play != xml:
+            play.unlink(missing_ok=True)
         stems.append({"name": name, "file": mp3.name if mp3.is_file() else None})
     full.unlink(missing_ok=True)
     (d / "stems.json").write_text(json.dumps(stems), encoding="utf-8")
