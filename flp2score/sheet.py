@@ -165,6 +165,11 @@ def process(src_dir: Path, work: Path, out_dir: Path, stem: str, formats: list[s
                     scanmarks.apply(measures, signs, log=lambda m: log(f"Page {n}: {m.strip()}"))
                 except Exception as e:  # never lose the notes over a repeat sign
                     log(f"Page {n}: couldn't look for repeat signs ({e})")
+                try:  # homr reads a printed 4/4 as 2/2
+                    printed = scanmarks.time_signatures(page_files[n - 1], omr.staff_file(xml), split.get_ocr())
+                    scanmarks.fix_time_signatures(measures, printed, log=lambda m: log(f"Page {n}: {m.strip()}"))
+                except Exception as e:
+                    log(f"Page {n}: couldn't read the time signatures ({e})")
             page_measures.append(measures)
         measures = PartBuilder(inst, part.clef, part.fifths, log=lambda m: log(m.strip())).build(page_measures)
         if measures:

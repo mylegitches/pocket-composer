@@ -108,6 +108,7 @@ class Staff:
             return
         cols = np.where(strip[self.top:self.bottom + 1].mean(axis=0) > 0.12)[0]
         self.left, self.right = (int(cols[0]), int(cols[-1])) if len(cols) else (l, r)
+        self.strip = strip
         self.bars = self._barlines(strip)
         self.ok = True
 
@@ -376,3 +377,114 @@ def apply(measures: list[ET.Element], page: Page | None, log=print) -> int:
         placed += 1
         log(f"    {WORDS.get(key, key.capitalize())}: line {si + 1}, bar {i + 1} of {len(system)}")
     return placed
+
+
+# --- time signatures -------------------------------------------------------------------------------
+# homr often reads a printed 4/4 as 2/2 (and sometimes 3/4 where nothing is printed). The digits are
+# easy to find: two big digits stacked in the staff, one in each half.
+
+def _read_digit(crop: np.ndarray, ocr) -> str:
+    crop = (~crop.astype(bool)).astype(np.uint8) * 255
+    pad = max(8, crop.shape[0] // 3)
+    crop = cv2.copyMakeBorder(crop, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255)
+    if crop.shape[0] < 64:
+        f = 64 / crop.shape[0]
+        crop = cv2.resize(crop, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
+    result, _ = ocr(np.ascontiguousarray(cv2.cvtColor(crop, cv2.COLOR_GRAY2RGB)), use_det=False, use_cls=False)
+    text = "".join(str(r[0]) for r in (result or [])).strip()
+    text = text.translate(str.maketrans({"A": "4", "a": "4", "l": "1", "I": "1", "O": "0", "o": "0", "S": "5",
+                                         "s": "5", "G": "6", "b": "6", "Z": "2", "z": "2", "q": "9", "g": "9"}))
+    return text if re.fullmatch(r"\d{1,2}", text) else ""
+
+
+def time_signatures(page_png: Path, staff_file: Path, ocr) -> list[tuple[int, float, int, int]]:
+    """Printed time signatures on a page: (staff index, page x, beats, beat type), top to bottom."""
+    if not staff_file.exists():
+        return []
+    img = cv2.imread(str(page_png), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        return []
+    ink = img < INK
+    staves = [Staff(ink, b) for b in _staff_boxes(staff_file, img.shape)]
+    found = []
+    for si, s in enumerate(staves):
+        if not s.ok:
+            continue
+        sp, t = s.sp, s.top
+        band = s.strip[max(0, int(t - 0.3 * sp)):int(s.bottom + 0.3 * sp) + 1].astype(np.uint8)
+        y0 = max(0, int(t - 0.3 * sp))
+        # Take the staff lines out where nothing crosses them, so the digits stand alone. Photos bend the
+        # lines, so this goes column by column: a short run of ink near a line, white above and below.
+        clean = band.copy()
+        H_ = len(band)
+        thick = max(2, int(0.3 * sp))
+        for kline in range(5):
+            yl = t - y0 + kline * sp
+            lo, hi = max(0, int(yl - 0.45 * sp)), min(H_, int(yl + 0.45 * sp) + 1)
+            for x in range(s.left, s.right + 1):
+                col = band[lo:hi, x]
+                y = 0
+                while y < len(col):
+                    if not col[y]:
+                        y += 1
+                        continue
+                    e = y
+                    while e + 1 < len(col) and col[e + 1]:
+                        e += 1
+                    ya, yb = lo + y, lo + e
+                    if e - y + 1 <= thick and (ya == 0 or not band[ya - 1, x]) and (yb + 1 >= H_ or not band[yb + 1, x]):
+                        clean[ya:yb + 1, x] = 0
+                    y = e + 1
+        k = max(3, int(0.25 * sp))
+        grouped = cv2.morphologyEx(clean, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (1, k)))
+        n, lab, st, cen = cv2.connectedComponentsWithStats(grouped, connectivity=8)
+        mid = int(round(t - y0 + 2 * sp))  # the middle line, between the two digits
+        pairs: list[tuple[float, np.ndarray, np.ndarray]] = []
+        halves: dict[int, list[int]] = {0: [], 1: []}
+        for i in range(1, n):
+            x, y, w, h, area = st[i]
+            if not 0.5 * sp <= w <= 2.4 * sp:
+                continue
+            cy = y0 + y + h / 2 - t  # from the top line, in the straightened strip
+            mask = grouped[y:y + h, x:x + w] * (lab[y:y + h, x:x + w] == i)
+            if 2.6 * sp <= h <= 4.6 * sp and 1.5 * sp <= cy <= 2.5 * sp:
+                # both digits in one piece (they touch across the middle line): split it there
+                cut = mid - y
+                if 0.8 * sp < cut < h - 0.8 * sp:
+                    pairs.append((x + w / 2, mask[:cut], mask[cut:]))
+            elif 1.2 * sp <= h <= 2.4 * sp:
+                half = 0 if 0.4 * sp <= cy <= 1.6 * sp else 1 if 2.4 * sp <= cy <= 3.6 * sp else None
+                if half is not None:
+                    halves[half].append(i)
+        for i in halves[0]:
+            for j in halves[1]:
+                if abs(cen[i][0] - cen[j][0]) <= 0.7 * sp:
+                    m_ = lambda c: grouped[st[c][1]:st[c][1] + st[c][3], st[c][0]:st[c][0] + st[c][2]] * (
+                        lab[st[c][1]:st[c][1] + st[c][3], st[c][0]:st[c][0] + st[c][2]] == c)
+                    pairs.append(((cen[i][0] + cen[j][0]) / 2, m_(i), m_(j)))
+        for x, top_m, bot_m in pairs:
+            # trim blank rows so each digit fills its crop
+            top_m = top_m[np.any(top_m, axis=1)] if top_m.any() else top_m
+            bot_m = bot_m[np.any(bot_m, axis=1)] if bot_m.any() else bot_m
+            top, bot = _read_digit(top_m, ocr), _read_digit(bot_m, ocr)
+            if top and bot and int(bot) in (2, 4, 8, 16) and 1 <= int(top) <= 16:
+                found.append((si, float(x), int(top), int(bot)))
+    return found
+
+
+def fix_time_signatures(measures: list[ET.Element], printed: list[tuple[int, float, int, int]], log=print) -> int:
+    """Where homr read a time signature that has the same length as one printed on the page but is
+    written differently (2/2 for a printed 4/4), use the printed one. -> how many were changed."""
+    changed = 0
+    for m in measures:
+        for t in m.findall("attributes/time"):
+            beats, typ = int(t.findtext("beats") or 4), int(t.findtext("beat-type") or 4)
+            same = [(b, ty) for _, _, b, ty in printed if b * typ == beats * ty and (b, ty) != (beats, typ)]
+            if same and not any((b, ty) == (beats, typ) for _, _, b, ty in printed):
+                b, ty = same[0]
+                t.find("beats").text, t.find("beat-type").text = str(b), str(ty)
+                for k in ("symbol",):
+                    t.attrib.pop(k, None)
+                log(f"    time signature read as {beats}/{typ}; the page says {b}/{ty}")
+                changed += 1
+    return changed
