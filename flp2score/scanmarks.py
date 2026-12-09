@@ -488,3 +488,132 @@ def fix_time_signatures(measures: list[ET.Element], printed: list[tuple[int, flo
                 log(f"    time signature read as {beats}/{typ}; the page says {b}/{ty}")
                 changed += 1
     return changed
+
+
+# --- bar numbers -----------------------------------------------------------------------------------
+# Band and school charts print a bar number under every bar (or every line). They tell us how many bars each
+# stretch really has: where homr read a printed multi-bar rest ("4") as one bar, or dropped / added a bar.
+
+_DIGITS = str.maketrans({"O": "0", "o": "0", "l": "1", "I": "1", "S": "5", "s": "5", "B": "8", "Z": "2", "z": "2"})
+
+
+def bar_numbers(page_png: Path, staff_file: Path, ocr) -> Page | None:
+    """Numbers printed just under each staff: Page with marks (staff index, page x, number)."""
+    if not staff_file.exists():
+        return None
+    img = cv2.imread(str(page_png), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        return None
+    ink = img < INK
+    staves = [Staff(ink, b) for b in _staff_boxes(staff_file, img.shape)]
+    if not staves or not all(s.ok for s in staves):
+        return None
+    marks = []
+    for si, s in enumerate(staves):
+        sp = s.sp
+        y1 = int(s.y0 + s.bottom + 0.3 * sp)
+        y2 = int(s.y0 + s.bottom + 3.2 * sp)
+        x0 = max(0, s.left - int(2 * sp))
+        band = img[max(0, y1):max(0, y2), x0:s.right + int(sp)]
+        if band.size == 0:
+            continue
+        big = cv2.resize(band, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        result, _ = ocr(np.ascontiguousarray(cv2.cvtColor(big, cv2.COLOR_GRAY2RGB)))
+        for box, text, *_ in result or []:
+            t = str(text).translate(_DIGITS).strip()
+            if re.fullmatch(r"\d{1,3}", t) and 0 < int(t) < 1000:
+                marks.append((si, x0 + min(p[0] for p in box) / 2, int(t)))
+    return Page(staves, marks)
+
+
+def _increasing(points: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Longest run of (measure index, number) pairs where both go up and the numbers never run ahead of the
+    measures by less than they should (a number can't be smaller than one before it): drops OCR misreads."""
+    pts = sorted(points)
+    best: list[list[tuple[int, int]]] = []
+    for i, (g, n) in enumerate(pts):
+        chain = [(g, n)]
+        for prev in best:
+            pg, pn = prev[-1]
+            if pg < g and pn < n and len(prev) + 1 > len(chain):
+                chain = prev + [(g, n)]
+        best.append(chain)
+    return max(best, key=len) if best else []
+
+
+def fit_bar_numbers(pages: list[list[ET.Element]], numbered: list[Page | None], log=print) -> None:
+    """Make the bar counts agree with the printed bar numbers (in place, across all of a part's pages).
+
+    Where the page says more bars than homr read, the whole-bar rest between them becomes a multi-bar rest;
+    where homr has more, empty bars between them are dropped."""
+    flat: list[tuple[int, ET.Element]] = []  # (page index, measure)
+    anchors: list[tuple[int, int]] = []  # (flat index, printed number)
+    for pi, (measures, page) in enumerate(zip(pages, numbered)):
+        base = len(flat)
+        flat += [(pi, m) for m in measures]
+        if not page or not page.marks:
+            continue
+        systems: list[list[int]] = []
+        for i, m in enumerate(measures):
+            if not systems or m.find("print[@new-system='yes']") is not None:
+                systems.append([])
+            systems[-1].append(i)
+        if len(systems) != len(page.staves):
+            continue
+        fifths = next((int(k.findtext("fifths") or 0) for m in measures for k in m.findall("attributes/key")), 0)
+        for si, idx in enumerate(systems):
+            # The first number on a line belongs to the line's first bar (no guessing from x positions).
+            first_end = _bounds(page.staves[si], [measures[i] for i in idx], fifths)
+            first_end = first_end[0] if first_end else page.staves[si].right
+            on_line = sorted((x, n) for s_, x, n in page.marks if s_ == si)
+            if on_line and on_line[0][0] < first_end:
+                anchors.append((base + idx[0], on_line[0][1]))
+    chain = _increasing(anchors)
+    if len(chain) < 2:
+        return
+
+    def span(m: ET.Element) -> int:
+        mr = m.find("attributes/measure-style/multiple-rest")
+        return max(1, int(mr.text)) if mr is not None and (mr.text or "").isdigit() else 1
+
+    def is_rest(m: ET.Element) -> bool:
+        notes = m.findall("note")
+        return bool(notes) and all(n.find("rest") is not None for n in notes)
+
+    drop: set[int] = set()
+    for (g1, n1), (g2, n2) in zip(chain, chain[1:]):
+        have = sum(span(flat[g][1]) for g in range(g1, g2))
+        need = n2 - n1
+        if need > have + 24 or need * 3 < have:
+            continue  # a misread number, not a real gap
+        if need > have:
+            rests = [g for g in range(g1, g2) if is_rest(flat[g][1])]
+            if not rests:
+                continue
+            g = max(rests, key=lambda g: span(flat[g][1]))  # the printed multi-bar rest homr read as one bar
+            m = flat[g][1]
+            new = span(m) + need - have
+            a = m.find("attributes")
+            if a is None:
+                a = ET.Element("attributes")
+                m.insert(next((k for k, c in enumerate(m) if c.tag == "note"), 0), a)
+            for ms in a.findall("measure-style"):
+                a.remove(ms)
+            ET.SubElement(ET.SubElement(a, "measure-style"), "multiple-rest").text = str(new)
+            log(f"    bars {n1}–{n2 - 1}: the page has {need} bars, {have} were read; a rest becomes {new} bars")
+        elif need < have:
+            extra = [g for g in range(g1, g2) if is_rest(flat[g][1]) and span(flat[g][1]) == 1 and g != g1]
+            for g in extra[: have - need]:
+                drop.add(g)
+            if extra:
+                log(f"    bars {n1}–{n2 - 1}: the page has {need} bars, {have} were read; "
+                    f"{min(len(extra), have - need)} extra empty bar(s) dropped")
+    for g in sorted(drop, reverse=True):
+        pi, m = flat[g]
+        if m in pages[pi]:
+            # keep a line break that starts on the dropped bar
+            pr = m.find("print")
+            nxt = pages[pi].index(m) + 1
+            if pr is not None and nxt < len(pages[pi]) and pages[pi][nxt].find("print") is None:
+                pages[pi][nxt].insert(0, pr)
+            pages[pi].remove(m)

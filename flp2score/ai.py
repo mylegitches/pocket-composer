@@ -46,6 +46,7 @@ TASKS = {
     "parts": "Reading sheet-music pages (title, instrument, clef, key) — needs vision",
     "tab": "Reading guitar/bass tab photos into frets and rhythm — needs vision, long answers",
     "suggest": "Suggesting MuseScore instruments for FL Studio channels — text only",
+    "proofread": "Checking the notes read from scans against the page — needs vision; off unless a model is picked here (experimental)",
 }
 # Claude models that take the server-side refusal fallback (see _anthropic).
 _FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
@@ -106,8 +107,15 @@ def _ollama(cfg, system, prompt, images, want_json, max_tokens):
             "messages": [{"role": "system", "content": system}, msg]}
     if want_json:
         body["format"] = "json"
-    r = httpx.post(cfg["base_url"].rstrip("/") + "/api/chat", json=body, headers=_bearer(cfg), timeout=TIMEOUT)
-    return _check(r, "Ollama")["message"]["content"]
+    for attempt in range(2):
+        r = httpx.post(cfg["base_url"].rstrip("/") + "/api/chat", json=body, headers=_bearer(cfg), timeout=TIMEOUT)
+        msg = _check(r, "Ollama")["message"]
+        if (msg.get("content") or "").strip():
+            return msg["content"]
+        # Thinking models sometimes spend the whole budget thinking and answer nothing: ask once more, without
+        # the JSON constraint (some models only think, never answer, under it).
+        body.pop("format", None)
+    return msg.get("content") or ""
 
 
 def _openai(cfg, system, prompt, images, want_json, max_tokens):

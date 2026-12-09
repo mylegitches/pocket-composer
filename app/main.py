@@ -1210,7 +1210,7 @@ def save_plan(name: str, body: PlanIn) -> dict:
     d = _project_dir(name)
     old = sheet.load_plan(d)
     plan = sheet.split.Plan(title=body.title.strip() or name,
-                            parts=[sheet.split.Part(name=p.name.strip() or "Part", pages=sorted(set(p.pages)),
+                            parts=[sheet.split.Part(name=p.name.strip() or "Part", pages=list(dict.fromkeys(p.pages)),
                                                     clef=p.clef or None, fifths=p.fifths, skip=p.skip)
                                    for p in body.parts if p.pages],
                             score_pages=old.score_pages if old else [])
@@ -1354,7 +1354,7 @@ def _run_job(j: dict, log, progress) -> dict | None:
         if sheet.load_plan(d) is None:
             use_ai = cfg.get("use_for_parts", True) and ai.configured(cfg)
             sheet.detect_plan(d, _work(name), name, cfg if use_ai else None, log)
-        res = sheet.process(d, _work(name), out_dir, name, formats, log, progress)
+        res = sheet.process(d, _work(name), out_dir, name, formats, log, progress, ai_cfg=_ai_cfg())
     elif kind == "flp":
         log("Building the score from the FL Studio project…")
         progress(0.2)

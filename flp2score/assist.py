@@ -27,7 +27,8 @@ Return a JSON object with:
   "full_score": true if the page is a full score (several instruments labelled down the left margin)
   "has_music": true if the page has music staves
   "clef": clef of the first staff: "G2" (treble), "F4" (bass), "C3" (alto), "C4" (tenor), "percussion", or null
-  "fifths": key signature of the first staff as a number: sharps positive, flats negative, 0 for none"""
+  "fifths": key signature of the first staff as a number: sharps positive, flats negative, 0 for none
+  "page_number": the page number printed on the page (often in a footer like "Song Title - 2"), or null"""
 
 
 def _page_image(path: Path, long_side: int = 1600) -> bytes:
@@ -95,12 +96,41 @@ def plan_pages(cfg: dict, page_files: list[Path], fallback_title: str, log=print
             part.clef = clefs.most_common(1)[0][0]
         if keys and keys.most_common(1)[0][1] >= max(1, len(part.pages) * 0.6):
             part.fifths = keys.most_common(1)[0][0]
+    parts = _merge_split_parts(parts, reads)
     seen: Counter[str] = Counter()
     for part in parts:
         seen[part.name] += 1
         if seen[part.name] > 1:
             part.name = f"{part.name} ({seen[part.name]})"
     return split.Plan(title=title, parts=parts, score_pages=score_pages)
+
+
+def _page_no(r: dict) -> int | None:
+    try:
+        v = int(str(r.get("page_number")).strip())
+        return v if 0 < v < 100 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _merge_split_parts(parts: list[split.Part], reads: list[dict]) -> list[split.Part]:
+    """Photos are rarely uploaded in order, so one instrument's pages can be scattered through the upload.
+    Join every run with the same instrument name into one part, its pages ordered by the page number printed
+    on them (upload order when that wasn't read)."""
+    by_name: dict[str, split.Part] = {}
+    out: list[split.Part] = []
+    for part in parts:
+        if part.name.startswith("Part ") or part.name not in by_name:
+            by_name.setdefault(part.name, part)
+            out.append(part)
+            continue
+        keep = by_name[part.name]
+        keep.pages += part.pages
+        keep.clef = keep.clef or part.clef
+        keep.fifths = keep.fifths if keep.fifths is not None else part.fifths
+    for part in out:
+        part.pages = sorted(set(part.pages), key=lambda n: (_page_no(reads[n - 1]) or 1000, n))
+    return out
 
 
 MAP_SYSTEM = (

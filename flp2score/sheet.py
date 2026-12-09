@@ -20,7 +20,7 @@ from musescore_maker import instruments, multirest, omr, pages, split
 from musescore_maker.musicxml import PartBuilder, load_measures, write_score
 
 from . import convert as conv
-from . import scanmarks
+from . import ai, proofread, scanmarks
 
 PLAN_FILE = "parts.json"
 FULL_SCORE = "Full score"  # a part made of full-score pages (several instruments per system)
@@ -123,7 +123,7 @@ def detect_plan(src_dir: Path, work: Path, title: str, ai_cfg: dict | None, log:
 
 
 def process(src_dir: Path, work: Path, out_dir: Path, stem: str, formats: list[str], log: Log,
-            progress: Callable[[float], None] = lambda f: None) -> conv.Result:
+            progress: Callable[[float], None] = lambda f: None, ai_cfg: dict | None = None) -> conv.Result:
     """Run OMR and build the score. Uses the saved part plan (detect_plan makes one if missing)."""
     page_files = render_pages(src_dir, work)
     plan = load_plan(src_dir)
@@ -140,7 +140,8 @@ def process(src_dir: Path, work: Path, out_dir: Path, stem: str, formats: list[s
             omr.recognise(page_files[n - 1], xml, "homr")
         progress(0.85 * i / max(1, len(todo)))
 
-    built = []
+    loaded = []  # (part, label, inst, [page measures])
+    checks = []  # pages for the AI to proof-read
     for part in plan.parts:
         if part.skip:
             continue
@@ -152,8 +153,8 @@ def process(src_dir: Path, work: Path, out_dir: Path, stem: str, formats: list[s
         if part.name.startswith(FULL_SCORE):
             inst = _full_score_instrument(omr_dir / f"p{nums[0]:03d}.musicxml")
             label = inst.name if inst is not instruments.GENERIC else part.name
-        log(f"Building {part.name} ({inst.name})")
         page_measures = []
+        numbered = []
         for n in nums:
             xml = omr_dir / f"p{n:03d}.musicxml"
             measures = load_measures(xml)
@@ -170,7 +171,31 @@ def process(src_dir: Path, work: Path, out_dir: Path, stem: str, formats: list[s
                     scanmarks.fix_time_signatures(measures, printed, log=lambda m: log(f"Page {n}: {m.strip()}"))
                 except Exception as e:
                     log(f"Page {n}: couldn't read the time signatures ({e})")
+                if not inst.percussion:
+                    checks.append((n, page_files[n - 1], measures, part.name))
+                try:  # printed bar numbers: how many bars each stretch really has
+                    numbered.append(scanmarks.bar_numbers(page_files[n - 1], omr.staff_file(xml), split.get_ocr()))
+                except Exception as e:
+                    numbered.append(None)
+                    log(f"Page {n}: couldn't read the bar numbers ({e})")
+            else:
+                numbered.append(None)
             page_measures.append(measures)
+        if any(numbered):
+            scanmarks.fit_bar_numbers(page_measures, numbered, log=lambda m: log(f"{part.name}: {m.strip()}"))
+        loaded.append((part, label, inst, page_measures))
+
+    # Opt-in (a model chosen for "proofread" in Settings): in tests the models fixed some slips but also
+    # "corrected" right notes, so it is not on by default.
+    if checks and ai.configured(ai_cfg) and (ai_cfg.get("models") or {}).get("proofread"):
+        cfg = ai.for_task(ai_cfg, "proofread")
+        log(f"Proof-reading {len(checks)} page(s) with {cfg['model']} (a few minutes)…")
+        progress(0.86)
+        proofread.check_pages(cfg, checks, log=lambda m: log(m.strip()))
+
+    built = []
+    for part, label, inst, page_measures in loaded:
+        log(f"Building {part.name} ({inst.name})")
         measures = PartBuilder(inst, part.clef, part.fifths, log=lambda m: log(m.strip())).build(page_measures)
         if measures:
             built.append((label, inst, measures))

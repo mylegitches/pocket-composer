@@ -542,12 +542,23 @@ def _remove_with_chord(m: ET.Element, note: ET.Element) -> None:
 
 
 def _to_unpitched(note: ET.Element, pitch: ET.Element, step: str, octave: int) -> None:
+    hihat = (step, octave) == ("B", 4)  # the middle line has no drum in MuseScore's kit (it plays a whistle)
+    if hihat:  # keep the beat going on the closed hi-hat instead
+        step, octave = "G", 5
     idx = list(note).index(pitch)
     note.remove(pitch)
     un = ET.Element("unpitched")
     ET.SubElement(un, "display-step").text = step
     ET.SubElement(un, "display-octave").text = str(octave)
     note.insert(idx, un)
+    if hihat:
+        for nh in note.findall("notehead"):
+            note.remove(nh)
+        head = ET.Element("notehead")
+        head.text = "x"
+        kids = list(note)
+        pos = next((i for i, c in enumerate(kids) if c.tag in ("staff", "beam", "notations", "lyric", "play")), len(kids))
+        note.insert(pos, head)
 
 
 def _rest_measure(time: tuple[int, int], divisions: int) -> ET.Element:
@@ -574,6 +585,9 @@ def _last_time_divisions(measures: list[ET.Element]) -> tuple[tuple[int, int], i
     return time, div
 
 
+MUSESCORE_NAMES = {"BASS": "Electric Bass", "GUITAR": "Electric Guitar"}
+
+
 def write_score(path: Path, title: str, parts: list[tuple[str, Instrument, list[ET.Element]]],
                 pad: bool = False) -> None:
     root = ET.Element("score-partwise", version="4.0")
@@ -588,7 +602,8 @@ def write_score(path: Path, title: str, parts: list[tuple[str, Instrument, list[
         ET.SubElement(sp, "part-name").text = name
         ET.SubElement(sp, "part-abbreviation").text = _abbr(name, inst)
         si = ET.SubElement(sp, "score-instrument", id=f"{pid}-I1")
-        ET.SubElement(si, "instrument-name").text = inst.name
+        # MuseScore picks its instrument by this name: plain "Bass" becomes the bass *voice*, "Guitar" a tab guitar.
+        ET.SubElement(si, "instrument-name").text = MUSESCORE_NAMES.get(inst.key, inst.name)
         ET.SubElement(si, "instrument-sound").text = inst.sound
         mi = ET.SubElement(sp, "midi-instrument", id=f"{pid}-I1")
         ET.SubElement(mi, "midi-channel").text = "10" if inst.percussion else str(MELODIC_CHANNELS[(n - 1) % 15])
