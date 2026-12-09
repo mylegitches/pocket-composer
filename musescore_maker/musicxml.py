@@ -5,8 +5,11 @@ we know which instrument the part is for:
 
 * a staff's clef is misread (e.g. a hand-drawn treble clef read as an alto clef), which shifts
   every pitch on that staff -> we re-map those pitches onto the instrument's real clef;
-* the key signature is dropped or misread on some staves -> we lock the part to the key seen
-  on most measures (or the one given in parts.json) and re-spell unaltered notes in it;
+* the key signature is dropped or misread on some staves -> a key read on only a few bars, or one
+  that starts without a double bar line before it, is a misread and takes the key around it; real
+  key changes (a medley's next tune) are kept. Notes are re-spelled into the key of their section;
+* a time signature misread at the top of a page -> kept only if the bars after it fit it;
+* empty measures left at line breaks and next to endings -> dropped (their repeat marks kept);
 * multi-measure rests are a single measure in MusicXML -> we expand them so parts line up;
 * the part has no instrument/transposition -> we add it so playback and Sibelius/MuseScore
   instrument assignment are right.
@@ -114,6 +117,146 @@ def _vote(pages: list[list[ET.Element]]) -> tuple[Counter, Counter]:
     return clefs, keys
 
 
+KEY_RUN = 8  # a key read on fewer bars in a row than this is a misread, not a key change
+
+
+def _drop_empty(measures: list[ET.Element]) -> list[ET.Element]:
+    """Drop measures with no notes at all: the note reader leaves them at some line breaks and next to
+    endings. A repeat or ending mark on one moves to the bar it belongs to."""
+    out: list[ET.Element] = []
+    carry: list[ET.Element] = []  # left-side marks waiting for the next real bar
+    for m in measures:
+        if m.find("note") is not None:
+            for bl in reversed(carry):
+                m.insert(0, bl)
+            carry = []
+            out.append(m)
+            continue
+        for bl in m.findall("barline"):
+            end = bl.find("ending")
+            closing = bl.find("repeat[@direction='backward']") is not None or (
+                end is not None and end.get("type") in ("stop", "discontinue"))
+            if closing and out:
+                bl.set("location", "right")
+                out[-1].append(bl)
+            elif not closing:
+                bl.set("location", "left")
+                carry.append(bl)
+        for pr in m.findall("print"):
+            carry.insert(0, pr)  # keep the line break for whoever reads systems later
+    return out
+
+
+def _key_plan(pages: list[list[ET.Element]], first_override: int | None) -> list[list[int]]:
+    """The key each measure should be written in. Keys read on only a few bars in a row are misreads
+    and take the key around them; longer runs are real key changes (a medley, a new section).
+    first_override (a key given by hand) replaces the opening key wherever it is read."""
+    flat: list[int | None] = []
+    for measures in pages:
+        k = None
+        for m in measures:
+            for a in m.findall("attributes"):
+                f = a.find("key/fifths")
+                if f is not None:
+                    k = _int(f)
+            flat.append(k)
+    # a page with no key read carries on from the page before
+    last = next((k for k in flat if k is not None), 0)
+    for i, k in enumerate(flat):
+        if k is None:
+            flat[i] = last
+        last = flat[i]
+    # Where a double (or final) bar line ends a measure: real key changes come after one.
+    double = []
+    for measures in pages:
+        for m in measures:
+            double.append(any(bl.findtext("bar-style") in ("light-light", "light-heavy", "heavy-light", "heavy-heavy")
+                              or bl.find("repeat[@direction='backward']") is not None for bl in m.findall("barline")))
+    runs: list[list] = []  # [key, length, starts after a double bar]
+    for i, k in enumerate(flat):
+        if runs and runs[-1][0] == k:
+            runs[-1][1] += 1
+        else:
+            runs.append([k, 1, i > 0 and double[i - 1]])
+
+    def merge(runs: list[list]) -> list[list]:
+        out: list[list] = []
+        for r in runs:
+            if out and out[-1][0] == r[0]:
+                out[-1][1] += r[1]
+            else:
+                out.append(r)
+        return out
+
+    # A key on only a few bars, or one that starts without a double bar line before it, is a misread:
+    # it joins the longer of its neighbours.
+    while len(runs) > 1:
+        weak = [i for i, (k, n, dbl) in enumerate(runs) if n < KEY_RUN or (i > 0 and not dbl)]
+        if not weak:
+            break
+        i = min(weak, key=lambda i: runs[i][1])
+        nbrs = [j for j in (i - 1, i + 1) if 0 <= j < len(runs)]
+        j = max(nbrs, key=lambda j: runs[j][1])
+        if runs[i][1] > runs[j][1] and i > 0 and not runs[i][2]:
+            # a long run with no double bar before it: the shorter neighbour was the misread
+            i, j = j, i
+        runs[j][1] += runs[i][1]
+        if i == 0:
+            runs[j][2] = False
+        del runs[i]
+        runs = merge(runs)
+    opening = runs[0][0]
+    keys = [first_override if first_override is not None and k == opening else k for k, n, _ in runs for _ in range(n)]
+    out, i = [], 0
+    for measures in pages:
+        out.append(keys[i:i + len(measures)])
+        i += len(measures)
+    return out
+
+
+def _bar_lengths(pages: list[list[ET.Element]]) -> list[float | None]:
+    """Each measure's written length in quarters (first voice), or None for a whole-bar rest."""
+    out: list[float | None] = []
+    divisions = 1
+    for measures in pages:
+        for m in measures:
+            for a in m.findall("attributes"):
+                if a.find("divisions") is not None:
+                    divisions = _int(a.find("divisions"), 1)
+            total, whole = 0, False
+            for el in m:
+                if el.tag == "backup":
+                    break
+                if el.tag != "note" or el.find("chord") is not None or el.find("grace") is not None:
+                    continue
+                r = el.find("rest")
+                if r is not None and (r.get("measure") == "yes" or el.findtext("type") == "whole"):
+                    whole = True
+                total += _int(el.find("duration"))
+            out.append(None if whole or not total else total / divisions)
+    return out
+
+
+def _time_fits(new: tuple[int, int], old: tuple[int, int], lengths: list[float | None]) -> bool:
+    """Is a time signature change read on the page real? Yes unless the bars after it still add up
+    to the old time and not the new one."""
+    new_q, old_q = 4 * new[0] / new[1], 4 * old[0] / old[1]
+    if abs(new_q - old_q) < 1e-6:
+        return True
+    seen = [x for x in lengths if x is not None]
+    return sum(abs(x - new_q) < 1e-6 for x in seen) > sum(abs(x - old_q) < 1e-6 for x in seen)
+
+
+def _insert_attributes(m: ET.Element, attrs: ET.Element) -> None:
+    idx = 0
+    for i, child in enumerate(list(m)):
+        if child.tag == "attributes":
+            idx = i + 1
+        elif child.tag in ("note", "backup", "forward"):
+            break
+    m.insert(idx, attrs)
+
+
 # ---------------------------------------------------------------------------------------------
 # Building a part
 
@@ -127,6 +270,7 @@ class PartBuilder:
 
     def build(self, pages: list[list[ET.Element]]) -> list[ET.Element]:
         """pages: the OMR measures of each page, in order."""
+        pages = [_drop_empty(p) for p in pages if p]
         pages = [p for p in pages if p]
         if not pages:
             return []
@@ -134,23 +278,30 @@ class PartBuilder:
         lock = self.inst.staves == 1
         clef_votes, key_votes = _vote(pages)
         target_clef = self.clef_override or self.inst.clef or (clef_votes.most_common(1)[0][0] if clef_votes else ("G", 2))
-        if self.inst.percussion:
-            target_key = 0
-        elif self.fifths_override is not None:
-            target_key = self.fifths_override
-        else:
-            target_key = key_votes.most_common(1)[0][0] if key_votes else 0
+        keys = _key_plan(pages, 0 if self.inst.percussion else self.fifths_override)
         if lock:
-            self.log(f"    clef {target_clef[0]}{target_clef[1]}, key {target_key:+d} "
-                     f"(read clefs {dict(clef_votes)}, keys {dict(key_votes)})")
+            sections = []
+            for page in keys:
+                for k in page:
+                    if not sections or sections[-1][0] != k:
+                        sections.append([k, 0])
+                    sections[-1][1] += 1
+            self.log(f"    clef {target_clef[0]}{target_clef[1]}, key "
+                     + " then ".join(f"{k:+d} ({n} bars)" for k, n in sections)
+                     + f" (read clefs {dict(clef_votes)}, keys {dict(key_votes)})")
+        lengths = _bar_lengths(pages)
 
         out: list[ET.Element] = []
         time = None  # (beats, beat_type) currently in force
         divisions = 1
+        key_now = None  # key signature written so far
+        gi = -1  # index over all pages' measures
         for page_no, measures in enumerate(pages):
             read_clef = target_clef
-            read_key = target_key
-            for m in measures:
+            read_key = keys[page_no][0]
+            for j, m in enumerate(measures):
+                gi += 1
+                target_key = keys[page_no][j]
                 m = copy.deepcopy(m)
                 for p in m.findall("print"):
                     m.remove(p)
@@ -162,8 +313,11 @@ class PartBuilder:
                     t = a.find("time")
                     if t is not None:
                         new_time = (_int(t.find("beats"), 4), _int(t.find("beat-type"), 4))
-                        if new_time == time or new_time not in PLAUSIBLE_TIMES:
-                            a.remove(t)  # repeated, or a misread like 1/2 for cut time
+                        if new_time == time or new_time not in PLAUSIBLE_TIMES or (
+                                time is not None and new_time[0] * time[1] == time[0] * new_time[1]):
+                            a.remove(t)  # repeated, a misread like 1/2 for cut time, or 2/2 read for 4/4
+                        elif time is not None and not _time_fits(new_time, time, lengths[gi:gi + 8]):
+                            a.remove(t)  # misread: the bars that follow are still the old length
                         else:
                             time = new_time
                     if lock:
@@ -184,9 +338,15 @@ class PartBuilder:
                 if lock:
                     self._fix_pitches(m, clef_shift(read_clef, target_clef), read_key, target_key)
                     fit_measure(m, time or (4, 4), divisions, allow_short=not out)  # bar 1 may be a pickup
+                    if out and target_key != key_now:  # a key change in the music (bar 1's key goes in below)
+                        ka = ET.Element("attributes")
+                        ET.SubElement(ET.SubElement(ka, "key"), "fifths").text = str(target_key)
+                        _insert_attributes(m, ka)
+                key_now = target_key
                 out.append(m)
                 for _ in range(multi - 1):
                     out.append(_rest_measure(time or (4, 4), divisions))
+        target_key = keys[0][0]
 
         if time is None:
             time = (4, 4)
