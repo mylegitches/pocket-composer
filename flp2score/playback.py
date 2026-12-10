@@ -85,6 +85,8 @@ def make_strip(src: Path, out_dir: Path, stem: str) -> None:
         for old in d.glob("strip-*.svg"):
             old.unlink()
         export.convert(src, [d / "strip.svg", d / "strip.spos", d / "strip.mpos"], style=style)
+        if not (d / "strip.mpos").is_file():
+            raise RuntimeError(f"MuseScore could not lay {src.name} out on one line")
         # The one-line system spaces its staves further apart than the normal layout did; if the last
         # staff runs off the bottom of the page, MuseScore clips it. Grow the page until it fits.
         line = systems(d / "strip.mpos")

@@ -29,7 +29,9 @@ def convert(src: Path, outs: list[Path], style: Path | None = None) -> list[Path
     if not exe:
         raise SystemExit("MuseScore not found. Install MuseScore 4 or set the MUSESCORE env var.")
     made = []
-    pre = ["-S", str(style)] if style else []
+    # -f: export anyway when MuseScore thinks the score is corrupted (say, a bar too long for its time
+    # signature). Its command line otherwise writes nothing at all, while the app opens such scores fine.
+    pre = ["-f", *(["-S", str(style)] if style else [])]
     for out in outs:
         out.unlink(missing_ok=True)
         subprocess.run([exe, *pre, "-o", str(out), str(src)], check=False,
