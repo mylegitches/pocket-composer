@@ -110,12 +110,12 @@ MusicXML / MIDI ─────────────────────�
 1. In Google Cloud Console, create an OAuth client of type **Web application**. Add `https://<your address>/auth/callback` as an authorised redirect URI.
 2. Give the container these environment variables:
    - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`;
-   - `ALLOWED_EMAILS` (comma-separated; `*@gmail.com` lets in every Gmail account);
-   - `PUBLIC_URL` (`https://<your address>`).
+   - `PUBLIC_BASE_URL` (`https://<your address>`).
 
    Keep the client secret in an `.env` file, never in the repo.
+3. List who may sign in. Either put one address per line in `data/allowed-users.txt`, or set another file with `ALLOWED_USERS_FILE`. Edits apply at once, and lines starting with `#` are comments. You can also use `ALLOWED_EMAILS` (comma-separated). An entry `*@gmail.com` lets in every Gmail account.
 
-Until all four are set, the internet address answers "sign-in isn't set up" and lets nobody in. Sessions last 30 days and are signed with a key kept in `data/.session_key`.
+Until all of these are set, the internet address answers "sign-in isn't set up" and lets nobody in. Sessions last 30 days and are kept on the server, so signing out ends one for good. Taking an address off the list ends its sessions on the next request.
 
 **Without Docker** (Windows; MuseScore 4 installed):
 

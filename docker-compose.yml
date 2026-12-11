@@ -17,6 +17,7 @@ services:
     #   # Google sign-in for the internet address (values in .env, see README):
     #   - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
     #   - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+    #   - PUBLIC_BASE_URL=https://scores.example.com
+    #   # who may sign in: data/allowed-users.txt, or
     #   - ALLOWED_EMAILS=${ALLOWED_EMAILS}
-    #   - PUBLIC_URL=https://scores.example.com
     restart: unless-stopped
