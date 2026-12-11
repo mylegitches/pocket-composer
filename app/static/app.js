@@ -10,6 +10,10 @@ async function api(path, opts = {}) {
     headers: opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {},
     ...opts,
   });
+  if (res.status === 401) {  // signed out (from the internet only): sign in again, then come back here
+    location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash);
+    throw new Error("Signing in again…");
+  }
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).detail || msg; } catch { /* not json */ }
@@ -2124,6 +2128,11 @@ async function init() {
   };
   window.addEventListener("hashchange", fromHash);
   fromHash();
+  // Signed in with Google (the internet address): offer to sign out. Not shown on the home network.
+  api("/auth/me").then((me) => {
+    const link = $("#nav-signout");
+    if (me.email && link) { link.hidden = false; link.title = me.email; }
+  }).catch(() => {});
 }
 
 init();

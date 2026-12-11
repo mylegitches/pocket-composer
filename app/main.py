@@ -38,6 +38,8 @@ from flp2score.convert import FORMATS, convert, export_file
 from flp2score import jumps
 from flp2score.score import fix_tuplets_file
 
+from . import auth
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", ROOT / "data")).resolve()
 OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR", ROOT / "output")).resolve()
@@ -66,6 +68,11 @@ async def revalidate_ui(request, call_next):
     if request.url.path == "/" or request.url.path.startswith("/static/"):
         resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+# Added last, so it runs first: Google sign-in for requests from the internet (see auth.py).
+app.middleware("http")(auth.guard)
+app.include_router(auth.router)
 
 
 # ---------------------------------------------------------------- helpers

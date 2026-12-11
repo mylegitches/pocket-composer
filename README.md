@@ -105,6 +105,18 @@ MusicXML / MIDI ─────────────────────�
 
 **Docker (recommended).** `docker compose up -d --build` builds an image (about 3 GB) with MuseScore Studio 4.7.6, homr's models and Python. It serves port 8090. `data/` (your inputs and settings) and `output/` (results) are mounted from this folder. To browse a folder of FL Studio projects from the app, mount it read-only at `/library` (see the commented line in `docker-compose.yml`): a **🎛️ Studio** button then appears next to Files, with folder browsing and search, and importing copies the file in without touching the original. To save finished scores into a NAS folder, mount it writable at `/export` and name it with `EXPORT_LABEL`: a **💾 Save to …** button then copies the score, its audio and the printable parts into a subfolder per piece. To use another MuseScore version, change `MUSESCORE_VERSION` and `MUSESCORE_BUILD` in the `Dockerfile`.
 
+**Google sign-in for internet access.** On the home network (`http://<server>:8090`) no sign-in is needed. Requests that come through a reverse proxy (an `https://` address) need a Google account on the allow list. To set it up:
+
+1. In Google Cloud Console, create an OAuth client of type **Web application**. Add `https://<your address>/auth/callback` as an authorised redirect URI.
+2. Give the container these environment variables:
+   - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`;
+   - `ALLOWED_EMAILS` (comma-separated);
+   - `PUBLIC_URL` (`https://<your address>`).
+
+   Keep the client secret in an `.env` file, never in the repo.
+
+Until all four are set, the internet address answers "sign-in isn't set up" and lets nobody in. Sessions last 30 days and are signed with a key kept in `data/.session_key`.
+
 **Without Docker** (Windows; MuseScore 4 installed):
 
 ```
