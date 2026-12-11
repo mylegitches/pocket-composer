@@ -282,9 +282,14 @@ def _secure(cfg: dict) -> bool:
 
 async def guard(request: Request, call_next):
     """Middleware: let a request through, or send it to sign in."""
+    from . import site  # the public website
+
     path = request.url.path
-    if path.startswith("/auth/") or path in OPEN_PATHS or not from_internet(request):
+    if (path.startswith(("/auth/", "/static/site/")) or path in OPEN_PATHS or path in site.PUBLIC_PATHS
+            or not from_internet(request)):
         return await call_next(request)
+    if path == "/" and not user(request):
+        return site.page("/welcome")  # signed out: the home page, with Sign in at the top right
     cfg = _config()
     if not configured(cfg):
         _log(f"refusing an internet request: sign-in isn't set up (missing: {_missing(cfg)})")
@@ -384,15 +389,19 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
 @router.get("/auth/logout")
 def logout(request: Request):
     _end_session(request.cookies.get(SESSION_COOKIE))
-    resp = _page("Signed out", "You're signed out of PocketComposer.", link=("/auth/login", "Sign in again"))
+    resp = _page("Signed out", "You're signed out of PocketComposer.", link=("/auth/login", "Sign in again"),
+                 back=True)
     resp.delete_cookie(SESSION_COOKIE, path="/")
     return resp
 
 
 @router.get("/auth/me")
 def me(request: Request) -> dict:
-    """Who is signed in (None on the home network, where no sign-in is needed)."""
-    return {"email": user(request) if from_internet(request) else None}
+    """Who is signed in (None on the home network, where no sign-in is needed), and whether the app is open to them."""
+    if not from_internet(request):
+        return {"email": None, "access": True}
+    email = user(request)
+    return {"email": email, "access": bool(email)}
 
 
 # ---------------------------------------------------------------- pages
@@ -402,14 +411,18 @@ def _retry(msg: str, status: int, other: bool = False) -> Response:
                  link=("/auth/login", "Use another Google account" if other else "Try again"))
 
 
-def _page(title: str, msg: str, status: int = 200, link: tuple[str, str] | None = None, raw: bool = False) -> Response:
+def _page(title: str, msg: str, status: int = 200, link: tuple[str, str] | None = None, raw: bool = False,
+          back: bool = True) -> Response:
     body = msg if raw else escape(msg)
-    a = f'<p><a class="top-link" href="{link[0]}">{escape(link[1])}</a></p>' if link else ""
+    a = f'<a class="top-link" href="{link[0]}">{escape(link[1])}</a>' if link else ""
+    if back:
+        a += ' <a class="top-link" href="/welcome">PocketComposer home</a>'
+    a = f'<p style="display:flex;gap:8px;flex-wrap:wrap">{a}</p>'
     return HTMLResponse(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)} · PocketComposer</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css">
 </head><body>
-<header class="topbar"><span class="brand"><img class="logo" src="/static/icon.svg" alt="" width="28" height="28"> PocketComposer</span></header>
+<header class="topbar"><a class="brand" href="/welcome" style="color:inherit;text-decoration:none"><img class="logo" src="/static/icon.svg" alt="" width="28" height="28"> PocketComposer</a></header>
 <main style="max-width:480px;margin:48px auto;padding:0 20px"><div class="card"><h1 class="page-title">{escape(title)}</h1>
 <p>{body}</p>{a}</div></main></body></html>""", status_code=status)

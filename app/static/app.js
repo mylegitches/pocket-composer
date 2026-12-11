@@ -2128,6 +2128,8 @@ async function init() {
   };
   window.addEventListener("hashchange", fromHash);
   fromHash();
+  // Installable as an app (PWA): the service worker only adds an offline page; nothing is cached.
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   // Signed in with Google (the internet address): offer to sign out. Not shown on the home network.
   api("/auth/me").then((me) => {
     const link = $("#nav-signout");

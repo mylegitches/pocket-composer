@@ -66,7 +66,7 @@ Without an AI model, OCR finds the parts in sheet music and everything else stil
 
 **List models** shows which models can read images ("· vision"). You can set one main model, or a different model for each job. Each job has a **Test** button that sends a sample page with a known answer and scores the reply. On Ollama Cloud (November 2026), `kimi-k3.1-pro` scored 100% on all three tests. It read the sample page in 4 s and the 16-note bass tab in about 45 s.
 
-The API key is stored in `data/settings.json` on the server (git-ignored) and is never sent back to the browser. The app has no login, so only run it on a network you trust, or put it behind a login.
+The API key is stored in `data/settings.json` on the server (git-ignored) and is never sent back to the browser. On the home network the app has no login, so only run it on a network you trust. From the internet it needs Google sign-in (see "Running it").
 
 ### What leaves your server
 

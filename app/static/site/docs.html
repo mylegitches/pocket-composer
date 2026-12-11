@@ -1,0 +1,154 @@
+<div class="wrap page-head">
+  <p class="eyebrow">Documentation</p>
+  <h1>PocketComposer docs</h1>
+  <p>Everything you need to turn photos, PDFs, tabs, MIDI and FL Studio projects into MuseScore scores, and to get them
+    back out as parts, audio and PDFs.</p>
+</div>
+
+<div class="wrap docs">
+  <nav class="toc" aria-label="On this page">
+    <h4>Start</h4>
+    <a href="#start">Getting started</a><a href="#signin">Signing in</a><a href="#install">Install the app</a>
+    <h4>Using it</h4>
+    <a href="#add">Adding music</a><a href="#parts">Checking the parts</a><a href="#convert">Converting</a>
+    <a href="#play">Playing along</a><a href="#downloads">Downloads and formats</a>
+    <h4>Settings</h4>
+    <a href="#ai">AI endpoint</a><a href="#selfhost">Running your own copy</a>
+    <h4>Reference</h4>
+    <a href="#privacy">What leaves the server</a><a href="#limits">Limits</a><a href="#troubleshooting">Troubleshooting</a>
+  </nav>
+
+  <article class="prose">
+    <h2 id="start">Getting started</h2>
+    <ol>
+      <li><a href="/auth/login?next=/">Sign in with Google</a>.</li>
+      <li>Press <b>＋ New</b>, then take a photo, pick files, paste a link or drop files onto the page.</li>
+      <li>Check the parts table, then press <b>Convert</b>.</li>
+      <li>When the piece shows <b>✓ scored</b>, open <b>▶ Play</b> to listen along, or download the files.</li>
+    </ol>
+    <pre>photo / PDF / tab / MIDI / .flp → parts → notes → MuseScore → .mscz .pdf .mp3 .mxl .mid .gp5</pre>
+
+    <h2 id="signin">Signing in</h2>
+    <p>PocketComposer uses <b>Sign in with Google</b>. Any Google account with a Gmail address can sign in; there's no
+      separate sign-up and no password to remember. You stay signed in for 30 days on each device. <b>Sign out</b> is at the
+      top right of the app.</p>
+    <p>If you see <i>"that account isn't allowed"</i>, you signed in with an account that isn't on the server's allow list.
+      Choose <b>Use another Google account</b>.</p>
+
+    <h2 id="install">Install the app</h2>
+    <p>PocketComposer installs to your home screen or desktop and opens in its own window, like a native app.</p>
+    <table>
+      <tr><th>Device</th><th>How</th></tr>
+      <tr><td>Android (Chrome)</td><td>Menu ⋮ → <b>Install app</b> (or <b>Add to Home screen</b> → Install)</td></tr>
+      <tr><td>iPhone / iPad (Safari)</td><td>Share → <b>Add to Home Screen</b></td></tr>
+      <tr><td>Windows / Mac (Chrome, Edge)</td><td>The install icon at the right of the address bar, or menu → <b>Install PocketComposer</b></td></tr>
+    </table>
+
+    <h2 id="add">Adding music</h2>
+    <table>
+      <tr><th>Input</th><th>How to add it</th><th>What happens</th></tr>
+      <tr><td>📷 Photos of sheet music (JPEG, PNG, HEIC, WebP, TIFF)</td><td>Camera, Photos, Files, drag and drop, or paste an image</td>
+        <td>Pages are split into instrument parts and the notes are read. You get a full score and one file per part.</td></tr>
+      <tr><td>📄 PDF of sheet music</td><td>Upload or link</td><td>Same as photos, one page at a time.</td></tr>
+      <tr><td>🎸 Photos of a guitar or bass tab</td><td>Upload, then choose <i>tab</i></td><td>Your AI model writes out each bar's frets and rhythm.</td></tr>
+      <tr><td>🔗 Songsterr tab page</td><td>Paste the link</td><td>Pick tracks; they become Guitar Pro and a score.</td></tr>
+      <tr><td>🎼 MusicXML, 🎹 MIDI, 🎵 MuseScore .mscz</td><td>Upload or link</td><td>Engraved straight away.</td></tr>
+      <tr><td>🎛️ FL Studio project (.flp)</td><td>Upload or link</td><td>Choose a MuseScore instrument for each channel, then convert.</td></tr>
+    </table>
+    <p>Photographing a chart one page at a time? Open the piece and use <b>＋ Add pages</b>, or paste an image while it's open.
+      Name page files like <code>Trumpet-01.jpg</code>, <code>Trumpet-02.jpg</code> to keep a part's pages in order.</p>
+    <div class="note info"><b>Tip:</b> a straight, evenly lit photo with the whole page in frame reads far better than a
+      skewed one. Turn off the flash on glossy paper.</div>
+
+    <h2 id="parts">Checking the parts</h2>
+    <p>For sheet music, a <b>Parts</b> table shows which pages belong to which instrument, with clef and key. Page thumbnails are
+      outlined in each part's colour. Rename a part, move pages between parts or skip a page, then convert. Pages of one
+      instrument that were uploaded out of order are put back in order using the page numbers printed on them.</p>
+
+    <h2 id="convert">Converting</h2>
+    <p>Every conversion runs on the server, one at a time, in a queue. You can close the page or switch devices. The piece list
+      shows each one's status live: <i>waiting</i>, <i>working %</i>, <i>failed</i> or <i>✓ scored</i>. After a server restart,
+      unfinished jobs pick up where they left off.</p>
+    <table>
+      <tr><th>Piece</th><th>Typical time</th></tr>
+      <tr><td>One-page lead sheet</td><td>Under a minute</td></tr>
+      <tr><td>FL Studio project</td><td>1 to 3 minutes</td></tr>
+      <tr><td>38-page big-band chart, 17 parts</td><td>20 to 40 minutes</td></tr>
+    </table>
+
+    <h2 id="play">Playing along</h2>
+    <p><b>▶ Play</b> lays the whole piece out on one continuous line. A highlighter follows the music; tap anywhere on the score to
+      jump there. Each instrument can be muted or hidden, and the instrument names light up as they play. Repeats, D.S. al Coda,
+      D.C. and Fine are followed. Full screen shows only the music.</p>
+
+    <h2 id="downloads">Downloads and formats</h2>
+    <table>
+      <tr><th>File</th><th>Opens in</th></tr>
+      <tr><td><code>.mscz</code></td><td>MuseScore Studio 4</td></tr>
+      <tr><td><code>.pdf</code></td><td>Anything; scans with several parts also get one PDF per part</td></tr>
+      <tr><td><code>.mp3</code></td><td>Any player</td></tr>
+      <tr><td><code>.mxl</code></td><td>Sibelius, Finale, Dorico</td></tr>
+      <tr><td><code>.mid</code></td><td>DAWs</td></tr>
+      <tr><td><code>.gp5</code></td><td>Guitar Pro 5 to 8, TuxGuitar</td></tr>
+    </table>
+    <p><b>Printable parts</b> put page turns in the rests and the instrument in each part's title. <b>Save to NAS</b> copies the
+      score, audio and parts into a folder per piece.</p>
+
+    <h2 id="ai">AI endpoint</h2>
+    <p>Reading notes needs no AI. An AI model does the jobs that need judgement: deciding which instrument each page is for,
+      reading guitar-tab photos, and suggesting instruments for FL Studio channels. Choose a service in
+      <b>Settings → AI endpoint</b>:</p>
+    <table>
+      <tr><th>Service</th><th>Endpoint</th></tr>
+      <tr><td>Any OpenAI-compatible service</td><td><code>…/v1</code></td></tr>
+      <tr><td>Ollama Cloud</td><td><code>https://ollama.com</code> + API key</td></tr>
+      <tr><td>Ollama on your computer</td><td><code>http://host.docker.internal:11434</code></td></tr>
+      <tr><td>Claude</td><td><code>https://api.anthropic.com</code></td></tr>
+      <tr><td>Gemini</td><td><code>https://generativelanguage.googleapis.com</code></td></tr>
+    </table>
+    <p><b>List models</b> marks models that can read images. Each job has a <b>Test</b> button that scores a model on a sample
+      with a known answer. An experimental <b>proof-read</b> job lets a vision model correct pitches read from scans; it's off
+      until you pick a model for it.</p>
+
+    <h2 id="selfhost">Running your own copy</h2>
+    <p>PocketComposer runs anywhere Docker does. The image is about 3 GB and includes MuseScore Studio 4.7.6 and the note
+      recognition models.</p>
+    <pre>git clone https://github.com/mylegitches/pocket-composer
+cd pocket-composer
+docker compose up -d --build      # then open http://localhost:8090</pre>
+    <p>To reach it from the internet, put it behind a reverse proxy with HTTPS and set up Google sign-in: see the README's
+      "Google sign-in" section.</p>
+
+    <h2 id="privacy">What leaves the server</h2>
+    <ul>
+      <li><b>To your AI endpoint, only if you set one:</b> page images (at most 1600 px) for finding parts, tab photos, and
+        FL Studio channel names for suggestions. With a local Ollama, nothing leaves your network.</li>
+      <li><b>Links you paste:</b> the server downloads that one file or page. Links to private network addresses are refused.</li>
+      <li><b>Signing in:</b> your browser talks to Google; the server receives your verified email address.</li>
+      <li>Nothing else: no analytics, no telemetry, no ads.</li>
+    </ul>
+
+    <h2 id="limits">Limits</h2>
+    <ul>
+      <li>Recognising notes is never perfect: proof-read scans in MuseScore. Chord symbols, lyrics, dynamics and drum notation
+        often need fixing.</li>
+      <li>Tab photos are only as good as the AI model reading them.</li>
+      <li>FL Studio: only piano-roll notes become notation. Audio clips, automation and tempo changes within the song are ignored.</li>
+      <li>Songsterr downloads may stop working if Songsterr changes its data files.</li>
+      <li>Guitar Pro output is <code>.gp5</code>; the newer <code>.gp</code> format isn't written.</li>
+    </ul>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <h3>"This app cannot be installed"</h3>
+    <p>Reload the page once you're signed in, then try again. If the address is behind an extra password prompt, the browser
+      can't read the app's manifest; ask whoever runs the server to remove it.</p>
+    <h3>A piece says "failed"</h3>
+    <p>Open it to read the log. Most failures are an unreadable page or a file MuseScore can't open. Fix the page or remove it,
+      then convert again.</p>
+    <h3>Notes are in the wrong key or octave</h3>
+    <p>Set the clef and key for that part in the Parts table and convert again.</p>
+    <h3>"Sign in again (your session ended)"</h3>
+    <p>Your 30-day session ran out or you signed out on this device. Sign in again; your pieces are still there.</p>
+    <p class="muted" style="margin-top:32px">Still stuck? <a href="https://github.com/mylegitches/pocket-composer/issues">Open an issue on GitHub</a>.</p>
+  </article>
+</div>

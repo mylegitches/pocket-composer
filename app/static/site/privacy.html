@@ -1,0 +1,40 @@
+<div class="wrap page-head">
+  <p class="eyebrow">Privacy</p>
+  <h1>Privacy notes</h1>
+  <p>Last updated December 11, 2026. Plain language, no surprises.</p>
+</div>
+<div class="wrap prose" style="padding-bottom:72px">
+  <div class="note">This page is a draft for the beta and isn't legal advice. It describes how the software behaves today.</div>
+
+  <h2>What we keep</h2>
+  <ul>
+    <li><b>Your Google email address</b>, to know it's you and check it against the allow list. We never see your password.</li>
+    <li><b>A session</b> on the server, so you stay signed in for up to 30 days on a device. Only a hash of the session id is stored.
+      Signing out deletes it.</li>
+    <li><b>The music you add and the files made from it</b>, in your pieces, on the server that runs PocketComposer, until you delete them.</li>
+    <li><b>Your settings</b>, including an AI endpoint and key if you set one. The key is never sent back to your browser.</li>
+  </ul>
+
+  <h2>What leaves the server</h2>
+  <ul>
+    <li><b>Google</b>: your browser signs in with Google, and the server confirms the sign-in with Google.</li>
+    <li><b>Your AI endpoint, only if you set one</b>: page images (at most 1600 px), tab photos, and FL Studio channel names, for the
+      jobs that use AI.</li>
+    <li><b>Links you paste</b>: the server downloads that one file or page.</li>
+    <li><b>Fonts</b>: this website loads the Inter and JetBrains Mono fonts from Google Fonts. The app itself loads no web fonts.</li>
+  </ul>
+
+  <h2>What we don't do</h2>
+  <ul>
+    <li>No analytics, telemetry, ad trackers or third-party cookies.</li>
+    <li>No selling or sharing your music or your email address.</li>
+  </ul>
+
+  <h2>Cookies</h2>
+  <p>Two cookies, both needed to sign in: <code>pc_oauth</code> (10 minutes, while you sign in) and <code>pc_session</code>
+    (your session, up to 30 days). Both are HTTP-only and sent only over HTTPS.</p>
+
+  <h2>Deleting your data</h2>
+  <p>Delete a piece in the app to remove its files. To have everything removed, contact the person who runs your server, or
+    <a href="https://github.com/mylegitches/pocket-composer/issues">open an issue</a>.</p>
+</div>

@@ -38,7 +38,7 @@ from flp2score.convert import FORMATS, convert, export_file
 from flp2score import jumps
 from flp2score.score import fix_tuplets_file
 
-from . import auth
+from . import auth, site
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", ROOT / "data")).resolve()
@@ -57,7 +57,8 @@ TAB_EXTS = {".html", ".htm", ".json"}
 UPLOAD_EXTS = {".flp"} | SCAN_EXTS | SCORE_EXTS | TAB_EXTS
 META_FILES = {"parts.json", "mode.json", "mapping.json", "tracks.json"}  # our own files in a project folder
 
-app = FastAPI(title="PocketComposer")
+# No built-in API explorer: /docs is the public documentation page (site.py).
+app = FastAPI(title="PocketComposer", docs_url=None, redoc_url=None, openapi_url=None)
 _preview_lock = threading.Lock()  # one instrument sample render at a time
 
 
@@ -73,6 +74,13 @@ async def revalidate_ui(request, call_next):
 # Added last, so it runs first: Google sign-in for requests from the internet (see auth.py).
 app.middleware("http")(auth.guard)
 app.include_router(auth.router)
+app.include_router(site.router)  # the public website: /welcome, /docs, /changelog, /privacy, /terms
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    """The service worker sits at the root so it covers the whole app (installable as a PWA)."""
+    return FileResponse(STATIC / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 # ---------------------------------------------------------------- helpers
