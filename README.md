@@ -110,7 +110,7 @@ MusicXML / MIDI ─────────────────────�
 1. In Google Cloud Console, create an OAuth client of type **Web application**. Add `https://<your address>/auth/callback` as an authorised redirect URI.
 2. Give the container these environment variables:
    - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`;
-   - `ALLOWED_EMAILS` (comma-separated);
+   - `ALLOWED_EMAILS` (comma-separated; `*@gmail.com` lets in every Gmail account);
    - `PUBLIC_URL` (`https://<your address>`).
 
    Keep the client secret in an `.env` file, never in the repo.

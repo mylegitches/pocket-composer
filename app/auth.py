@@ -7,7 +7,8 @@ home network is trusted.
 
 Set in the environment (the values live in the NAS's .env, never in this repo):
   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET   an OAuth client ("Web application") in Google Cloud
-  ALLOWED_EMAILS                           comma-separated Google accounts that may sign in
+  ALLOWED_EMAILS                           comma-separated Google accounts that may sign in; *@domain
+                                           lets in every verified account of that domain (*@gmail.com)
   PUBLIC_URL                               e.g. https://pocketcomposer.example.com (the redirect URI is
                                            PUBLIC_URL + /auth/callback)
 With any of them missing, internet requests are refused (sign-in isn't set up), never let through.
@@ -54,6 +55,16 @@ def _config() -> dict:
         "allowed": {e.strip().lower() for e in os.environ.get("ALLOWED_EMAILS", "").split(",") if e.strip()},
         "public_url": os.environ.get("PUBLIC_URL", "").strip().rstrip("/"),
     }
+
+
+def allowed(email: str, cfg: dict | None = None) -> bool:
+    """On the allow list: the address itself, or its whole domain written as *@domain (or @domain)."""
+    cfg = cfg or _config()
+    email = email.strip().lower()
+    if not email or "@" not in email:
+        return False
+    domain = email.rsplit("@", 1)[1]
+    return email in cfg["allowed"] or f"*@{domain}" in cfg["allowed"] or f"@{domain}" in cfg["allowed"]
 
 
 def configured(cfg: dict | None = None) -> bool:
@@ -133,7 +144,7 @@ def user(request: Request) -> str | None:
     if not data:
         return None
     email = str(data.get("email", "")).lower()
-    return email if email in _config()["allowed"] else None  # taken off the list: out at once
+    return email if allowed(email) else None  # taken off the list: out at once
 
 
 def _secure(cfg: dict) -> bool:
@@ -209,7 +220,7 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
     if (claims.get("aud") != cfg["client_id"] or claims.get("iss") not in ISSUERS
             or claims.get("email_verified") is not True or claims.get("exp", 0) < time.time()):
         return _retry("Google didn't confirm the sign-in. Try again.", status=401)
-    if email not in cfg["allowed"]:
+    if not allowed(email, cfg):
         return _retry(f"{escape(email)} isn't allowed to use PocketComposer.", status=403, other=True)
     resp = RedirectResponse(_safe_next(flow.get("next")), status_code=302)
     resp.set_cookie(SESSION_COOKIE, _sign({"email": email, "exp": time.time() + SESSION_DAYS * 86400}),
