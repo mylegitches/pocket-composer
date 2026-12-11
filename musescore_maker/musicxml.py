@@ -142,6 +142,8 @@ def _drop_empty(measures: list[ET.Element]) -> list[ET.Element]:
             elif not closing:
                 bl.set("location", "left")
                 carry.append(bl)
+        # A time, key or clef change, or a sign or tempo written on the empty bar, belongs to the next one.
+        carry += [el for el in m if el.tag in ("attributes", "direction")]
         for pr in m.findall("print"):
             carry.insert(0, pr)  # keep the line break for whoever reads systems later
     return out
@@ -244,6 +246,8 @@ def _time_fits(new: tuple[int, int], old: tuple[int, int], lengths: list[float |
     if abs(new_q - old_q) < 1e-6:
         return True
     seen = [x for x in lengths if x is not None]
+    if not seen:
+        return True  # only whole-bar rests follow: nothing says the printed change is wrong
     return sum(abs(x - new_q) < 1e-6 for x in seen) > sum(abs(x - old_q) < 1e-6 for x in seen)
 
 
@@ -278,7 +282,10 @@ class PartBuilder:
         lock = self.inst.staves == 1
         clef_votes, key_votes = _vote(pages)
         target_clef = self.clef_override or self.inst.clef or (clef_votes.most_common(1)[0][0] if clef_votes else ("G", 2))
-        keys = _key_plan(pages, 0 if self.inst.percussion else self.fifths_override)
+        if self.inst.percussion:  # drums have no key, whatever was read on the staff
+            keys = [[0] * len(p) for p in pages]
+        else:
+            keys = _key_plan(pages, self.fifths_override)
         if lock:
             sections = []
             for page in keys:

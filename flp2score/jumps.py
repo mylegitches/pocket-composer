@@ -105,10 +105,14 @@ def fix_mscx(text: str) -> tuple[str, int]:
                 groups[-1].append(b)
             else:
                 groups.append([b])
-        # A piece has one of each sign. Parts read off a scan can disagree by more than a bar or two (a bar
-        # the note reader missed); keep the spot most of them agree on.
-        g = max(groups, key=lambda g: (sum(by_bar[b] for b in g), -g[0]))
-        signs.setdefault(max(g, key=lambda b: (by_bar[b], -b)), []).append(k)
+        # Parts read off a scan can disagree by more than a bar or two (a bar the note reader missed): a spot
+        # only a few staves have is such a stray copy. A sign most staves carry is real, even a second one
+        # (two D.S. in a medley); a single staff's signs are all kept.
+        total = {id(g): sum(by_bar[b] for b in g) for g in groups}
+        best = max(total.values())
+        for g in groups:
+            if total[id(g)] >= 0.75 * best:
+                signs.setdefault(max(g, key=lambda b: (by_bar[b], -b)), []).append(k)
     made = sum(len(v) for v in signs.values())
     if not made:
         return text, 0

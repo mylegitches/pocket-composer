@@ -95,7 +95,9 @@ def _prompt(systems: list[list[ET.Element]], sign: str, fifths: int, part: str) 
         row = []
         for bi, m in enumerate(sys_, 1):
             ev = _events(m)
-            if not ev:
+            # A whole-bar rest is written with no length type (rest measure="yes"): there is nothing to
+            # correct, and the draft would show it as a quarter rest.
+            if not ev or any(n.findtext("type") not in TYPES for n in ev):
                 continue
             key = f"{li}.{bi}"
             bars[key] = m
@@ -114,14 +116,13 @@ ONLY the bars you changed (an empty object if all are right)."""
 
 
 def _set_pitch(note: ET.Element, pitch: str) -> None:
-    for tag in ("pitch", "rest", "unpitched"):
+    # The old printed accidental goes too (a sharp left on a corrected natural); MuseScore works them out again.
+    for tag in ("pitch", "rest", "unpitched", "accidental"):
         for el in note.findall(tag):
             note.remove(el)
     idx = next((i for i, c in enumerate(note) if c.tag == "duration"), 0)
     if pitch == "r":
         note.insert(idx, ET.Element("rest"))
-        for el in note.findall("accidental"):
-            note.remove(el)
         return
     m = re.match(r"([A-G])(#|b|n)?(\d)", pitch)
     p = ET.Element("pitch")

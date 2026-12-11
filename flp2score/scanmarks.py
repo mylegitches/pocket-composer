@@ -602,7 +602,9 @@ def fit_bar_numbers(pages: list[list[ET.Element]], numbered: list[Page | None], 
             ET.SubElement(ET.SubElement(a, "measure-style"), "multiple-rest").text = str(new)
             log(f"    bars {n1}–{n2 - 1}: the page has {need} bars, {have} were read; a rest becomes {new} bars")
         elif need < have:
-            extra = [g for g in range(g1, g2) if is_rest(flat[g][1]) and span(flat[g][1]) == 1 and g != g1]
+            # (not a bar that carries a time/key/clef change, a sign or a repeat: that would be lost with it)
+            extra = [g for g in range(g1, g2) if is_rest(flat[g][1]) and span(flat[g][1]) == 1 and g != g1
+                     and not any(flat[g][1].find(t) is not None for t in ("attributes", "direction", "barline"))]
             for g in extra[: have - need]:
                 drop.add(g)
             if extra:

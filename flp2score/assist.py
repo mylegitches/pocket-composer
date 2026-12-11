@@ -116,20 +116,34 @@ def _page_no(r: dict) -> int | None:
 def _merge_split_parts(parts: list[split.Part], reads: list[dict]) -> list[split.Part]:
     """Photos are rarely uploaded in order, so one instrument's pages can be scattered through the upload.
     Join every run with the same instrument name into one part, its pages ordered by the page number printed
-    on them (upload order when that wasn't read)."""
-    by_name: dict[str, split.Part] = {}
+    on them (upload order when that wasn't read).
+
+    A second copy of a part is not joined: a run that starts on another first page, or repeats a page
+    number the part already has, stays a part of its own. Parts that weren't joined keep their order."""
+    def numbers(p: split.Part) -> set[int]:
+        return {v for n in p.pages if (v := _page_no(reads[n - 1])) is not None}
+
+    by_name: dict[str, list[split.Part]] = {}
     out: list[split.Part] = []
+    joined: set[int] = set()
     for part in parts:
-        if part.name.startswith("Part ") or part.name not in by_name:
-            by_name.setdefault(part.name, part)
+        starts = bool(reads[part.pages[0] - 1].get("first_page")) if part.pages else False
+        keep = None
+        if not part.name.startswith("Part "):
+            keep = next((k for k in by_name.get(part.name, [])
+                         if not (starts and reads[k.pages[0] - 1].get("first_page"))
+                         and not numbers(k) & numbers(part)), None)
+        if keep is None:
+            by_name.setdefault(part.name, []).append(part)
             out.append(part)
             continue
-        keep = by_name[part.name]
         keep.pages += part.pages
         keep.clef = keep.clef or part.clef
         keep.fifths = keep.fifths if keep.fifths is not None else part.fifths
+        joined.add(id(keep))
     for part in out:
-        part.pages = sorted(set(part.pages), key=lambda n: (_page_no(reads[n - 1]) or 1000, n))
+        if id(part) in joined:
+            part.pages = sorted(set(part.pages), key=lambda n: (_page_no(reads[n - 1]) or 1000, n))
     return out
 
 
