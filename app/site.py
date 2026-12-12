@@ -12,6 +12,8 @@ from pathlib import Path
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
+from .assets import versioned
+
 SITE = Path(__file__).with_name("static") / "site"
 PAGES = {  # path -> (body file, title, nav key, description)
     "/welcome": ("home.html", "PocketComposer · Turn any music into a score you can edit", "home",
@@ -45,7 +47,7 @@ def _nav(current: str) -> str:
 def page(path: str) -> HTMLResponse:
     body_file, title, key, desc = PAGES[path]
     body = (SITE / body_file).read_text(encoding="utf-8").replace("{{GOOGLE_G}}", GOOGLE_G)
-    return HTMLResponse(f"""<!doctype html>
+    return HTMLResponse(versioned(f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -132,7 +134,7 @@ def page(path: str) -> HTMLResponse:
  }});
 </script>
 </body>
-</html>""")
+</html>"""))
 
 
 def _route(path: str):

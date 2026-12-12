@@ -45,6 +45,8 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from .assets import versioned
+
 SESSION_COOKIE = "pc_session"
 FLOW_COOKIE = "pc_oauth"
 SESSION_DAYS = 30
@@ -435,7 +437,7 @@ def _page(title: str, msg: str, status: int = 200, link: tuple[str, str] | None 
     if back:
         a += ' <a class="top-link" href="/welcome">PocketComposer home</a>'
     a = f'<p style="display:flex;gap:8px;flex-wrap:wrap">{a}</p>'
-    return HTMLResponse(f"""<!doctype html>
+    return HTMLResponse(versioned(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)} · PocketComposer</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css">
@@ -443,4 +445,4 @@ def _page(title: str, msg: str, status: int = 200, link: tuple[str, str] | None 
 </head><body>
 <header class="topbar"><a class="brand" href="/welcome" style="color:inherit;text-decoration:none"><img class="logo" src="/static/icon.svg" alt="" width="28" height="28"> PocketComposer</a></header>
 <main style="max-width:480px;margin:48px auto;padding:0 20px"><div class="card"><h1 class="page-title">{escape(title)}</h1>
-<p>{body}</p>{a}</div></main></body></html>""", status_code=status)
+<p>{body}</p>{a}</div></main></body></html>"""), status_code=status)

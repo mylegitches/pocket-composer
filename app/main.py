@@ -15,7 +15,6 @@ Scan projects can also be read as guitar/bass tab (by the AI endpoint) instead o
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import os
 import re
@@ -39,6 +38,7 @@ from flp2score import jumps
 from flp2score.score import fix_tuplets_file
 
 from . import auth, site
+from .assets import versioned
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", ROOT / "data")).resolve()
@@ -62,17 +62,26 @@ app = FastAPI(title="PocketComposer", docs_url=None, redoc_url=None, openapi_url
 _preview_lock = threading.Lock()  # one instrument sample render at a time
 
 
-@app.middleware("http")
-async def revalidate_ui(request, call_next):
-    """Browsers (phones especially) must re-check the UI files, or an update keeps running old JS."""
+async def cache_headers(request, call_next):
+    """Pages are re-checked on every load, so a refresh after an update shows it. The files they link carry a
+    content hash (?v=..., see assets.py): those can be kept for a year, since a changed file gets a new address.
+    A /static file asked for without the hash is re-checked too."""
     resp = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
+    path = request.url.path
+    if path.startswith("/static/"):
+        if resp.status_code == 200 and request.query_params.get("v"):
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            resp.headers["Cache-Control"] = "no-cache"
+    elif resp.headers.get("content-type", "").startswith("text/html") or path == "/sw.js":
         resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
-# Added last, so it runs first: Google sign-in for requests from the internet (see auth.py).
+# Middleware added later runs first. Google sign-in for requests from the internet (see auth.py), wrapped by the
+# cache headers so they also reach the pages the sign-in check answers itself (the website at /, sign-in pages).
 app.middleware("http")(auth.guard)
+app.middleware("http")(cache_headers)
 app.include_router(auth.router)
 app.include_router(site.router)  # the public website: /welcome, /docs, /changelog, /privacy, /terms
 
@@ -1424,15 +1433,9 @@ def get_file(name: str, filename: str):
 
 @app.get("/")
 def index():
-    """The page, with each UI file's address carrying its version. A proxy in front (the https address)
-    may tell browsers to keep /static files for a day; a new address after every update gets around that."""
+    """The page, with each UI file's address carrying its version (see assets.py)."""
     html = (STATIC / "index.html").read_text(encoding="utf-8")
-    for asset in ("style.css", "app.js"):
-        f = STATIC / asset
-        if f.is_file():
-            v = hashlib.sha1(f.read_bytes()).hexdigest()[:10]
-            html = html.replace(f'"/static/{asset}"', f'"/static/{asset}?v={v}"')
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(versioned(html), headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
