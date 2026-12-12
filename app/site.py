@@ -64,6 +64,9 @@ def page(path: str) -> HTMLResponse:
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/static/site/site.css">
+<link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme.js"></script>
+<script src="/static/account.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -72,6 +75,7 @@ def page(path: str) -> HTMLResponse:
     <a class="brand" href="/welcome"><img src="/static/icon.svg" alt="" width="30" height="30"><span>PocketComposer</span></a>
     <nav class="site-nav" id="site-nav" aria-label="Site">{_nav(key)}</nav>
     <div class="head-actions" id="head-actions">
+      <span id="theme-slot"></span>
       <a class="btn btn--ghost btn--sm" href="/auth/login?next=/">Sign in</a>
       <a class="btn btn--primary btn--sm" href="/auth/login?next=/">{GOOGLE_G} Get started</a>
     </div>
@@ -106,21 +110,26 @@ def page(path: str) -> HTMLResponse:
   </div>
 </footer>
 <script>
+ window.addEventListener("DOMContentLoaded", () => {{
   // Phone menu
   const btn = document.querySelector(".menu-btn"), nav = document.getElementById("site-nav");
   btn.addEventListener("click", () => {{ const o = nav.classList.toggle("open"); btn.setAttribute("aria-expanded", o); }});
   nav.addEventListener("click", (e) => {{ if (e.target.tagName === "A") {{ nav.classList.remove("open"); btn.setAttribute("aria-expanded", false); }} }});
-  // Already in? Offer the app instead of signing in.
+  // Signed out: a light/dark switch beside Sign in. Already in: Open app and the avatar menu instead.
+  document.getElementById("theme-slot").replaceWith(pcAccount.themeButton());
   fetch("/auth/me").then((r) => r.json()).then((me) => {{
     if (!me.access) return;
-    document.getElementById("head-actions").innerHTML =
-      '<a class="btn btn--secondary btn--sm" href="/">Open app</a>';
+    const actions = document.getElementById("head-actions"), acct = document.createElement("span");
+    actions.innerHTML = '<a class="btn btn--secondary btn--sm open-app" href="/">Open app</a>';
+    actions.appendChild(acct);
+    pcAccount.mount(acct, me, {{ app: false }});
     document.querySelectorAll("[data-cta]").forEach((a) => {{ a.href = "/"; a.textContent = "Open PocketComposer"; }});
   }}).catch(() => {{}});
   fetch("/api/health").then((r) => {{ if (!r.ok) throw 0; }}).catch(() => {{
     const s = document.getElementById("status"); s.textContent = "Server unreachable"; s.style.color = "var(--warning)";
   }});
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {{}});
+ }});
 </script>
 </body>
 </html>""")

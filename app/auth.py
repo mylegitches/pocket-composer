@@ -32,6 +32,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -56,7 +57,7 @@ RATE = (20, 300)  # sign-in requests per client per this many seconds
 # icons and style a browser or phone asks for while showing the sign-in page.
 OPEN_PATHS = {"/api/health", "/static/favicon.ico", "/static/favicon.svg", "/static/icon.svg", "/static/style.css",
               "/static/manifest.webmanifest", "/static/icon-180.png", "/static/icon-192.png", "/static/icon-512.png",
-              "/favicon.ico"}
+              "/favicon.ico", "/static/theme.js", "/static/account.js", "/static/theme.css"}
 
 router = APIRouter()
 _lock = threading.Lock()
@@ -207,12 +208,13 @@ def _hash(sid: str) -> str:
     return hashlib.sha256(sid.encode()).hexdigest()
 
 
-def _new_session(email: str, sub: str) -> str:
+def _new_session(email: str, sub: str, name: str = "", picture: str = "") -> str:
     sid = secrets.token_urlsafe(32)
     now = time.time()
     with _lock:
         sessions = {k: v for k, v in _load_sessions().items() if v.get("exp", 0) > now}
-        sessions[_hash(sid)] = {"email": email, "sub": sub, "exp": now + SESSION_DAYS * 86400, "at": now}
+        sessions[_hash(sid)] = {"email": email, "sub": sub, "name": name, "picture": picture,
+                                "exp": now + SESSION_DAYS * 86400, "at": now}
         _save_sessions(sessions)
     return sid
 
@@ -226,7 +228,8 @@ def _end_session(sid: str | None) -> None:
             _save_sessions(sessions)
 
 
-def user(request: Request) -> str | None:
+def session(request: Request) -> dict | None:
+    """The signed-in session (email, name, picture, at, exp), or None."""
     sid = request.cookies.get(SESSION_COOKIE)
     if not sid:
         return None
@@ -235,7 +238,18 @@ def user(request: Request) -> str | None:
     if not s or s.get("exp", 0) < time.time():
         return None
     email = str(s.get("email", "")).lower()
-    return email if allowed(email) else None  # taken off the list: out on the next request
+    return {**s, "email": email} if allowed(email) else None  # taken off the list: out on the next request
+
+
+def user(request: Request) -> str | None:
+    s = session(request)
+    return s["email"] if s else None
+
+
+def _picture(url) -> str:
+    """Keep a profile photo only if it is a plain https link to Google's photo host."""
+    url = str(url or "")
+    return url if re.fullmatch(r"https://lh\d+\.googleusercontent\.com/[\w\-./=~%+]+", url) else ""
 
 
 # ---------------------------------------------------------------- who needs to sign in
@@ -322,7 +336,7 @@ def login(request: Request, next: str = "/"):
     challenge = _b64(hashlib.sha256(verifier.encode()).digest())
     url = AUTH_URL + "?" + urlencode({
         "client_id": cfg["client_id"], "redirect_uri": cfg["public_url"] + "/auth/callback",
-        "response_type": "code", "scope": "openid email", "state": state, "nonce": nonce,
+        "response_type": "code", "scope": "openid email profile", "state": state, "nonce": nonce,
         "code_challenge": challenge, "code_challenge_method": "S256", "prompt": "select_account",
     })
     resp = RedirectResponse(url, status_code=302)
@@ -377,7 +391,8 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
         return _retry(f"You signed in as <b>{escape(email)}</b>, but that account isn't allowed to use "
                       "PocketComposer.", status=403, other=True)
     _end_session(request.cookies.get(SESSION_COOKIE))  # a new session at every sign-in
-    sid = _new_session(email, str(claims.get("sub", "")))
+    sid = _new_session(email, str(claims.get("sub", "")), str(claims.get("name", ""))[:80],
+                       _picture(claims.get("picture")))
     _log(f"{email} signed in")
     resp = RedirectResponse(_safe_next(flow.get("next")), status_code=302)
     resp.set_cookie(SESSION_COOKIE, sid, max_age=SESSION_DAYS * 86400, httponly=True, secure=_secure(cfg),
@@ -398,10 +413,12 @@ def logout(request: Request):
 @router.get("/auth/me")
 def me(request: Request) -> dict:
     """Who is signed in (None on the home network, where no sign-in is needed), and whether the app is open to them."""
+    s = session(request)
+    who = {"email": s["email"], "name": s.get("name") or "", "picture": s.get("picture") or "",
+           "since": s.get("at"), "until": s.get("exp")} if s else {"email": None}
     if not from_internet(request):
-        return {"email": None, "access": True}
-    email = user(request)
-    return {"email": email, "access": bool(email)}
+        return {**who, "access": True, "home": True}
+    return {**who, "access": bool(s), "home": False}
 
 
 # ---------------------------------------------------------------- pages
@@ -422,6 +439,7 @@ def _page(title: str, msg: str, status: int = 200, link: tuple[str, str] | None 
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)} · PocketComposer</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/theme.css"><script src="/static/theme.js"></script>
 </head><body>
 <header class="topbar"><a class="brand" href="/welcome" style="color:inherit;text-decoration:none"><img class="logo" src="/static/icon.svg" alt="" width="28" height="28"> PocketComposer</a></header>
 <main style="max-width:480px;margin:48px auto;padding:0 20px"><div class="card"><h1 class="page-title">{escape(title)}</h1>

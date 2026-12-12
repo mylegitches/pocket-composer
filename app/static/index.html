@@ -10,7 +10,9 @@
   <!-- use-credentials: a manifest is fetched without cookies otherwise, and a login in front would block it -->
   <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
   <meta name="theme-color" content="#0f1117">
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/theme.css">
 </head>
 <body>
   <header class="topbar">
@@ -18,11 +20,10 @@
     <nav class="top-nav" aria-label="Main">
       <a id="nav-home" class="top-link" href="#">♫ Pieces</a>
       <a id="nav-new" class="top-link" href="#:new">＋ New</a>
-      <a id="nav-settings" class="top-link" href="#:settings">⚙ Settings</a>
       <a id="nav-help" class="top-link" href="/docs" target="_blank" rel="noopener">? Help</a>
-      <a id="nav-signout" class="top-link" href="/auth/logout" hidden>Sign out</a>
     </nav>
     <div id="health" class="health"></div>
+    <div id="account" class="account-slot"></div>
   </header>
 
   <main id="main">
@@ -145,6 +146,54 @@
         <div class="card">
           <h2>All instruments</h2>
           <div id="settings-browser"></div>
+        </div>
+      </section>
+
+      <section id="profile" hidden>
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">Your account</p>
+            <h1 class="page-title">Profile</h1>
+          </div>
+        </div>
+        <div class="card profile-card">
+          <div id="prof-avatar"></div>
+          <div class="prof-who">
+            <div id="prof-name" class="prof-name"></div>
+            <div id="prof-email" class="muted"></div>
+            <span id="prof-badge" class="prof-badge"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Account</h2>
+          <dl class="prof-facts">
+            <dt>Plan</dt><dd>Beta · free <span class="muted small">(every feature, while PocketComposer is in beta)</span></dd>
+            <dt>Sign-in</dt><dd id="prof-method"></dd>
+            <dt id="prof-since-t">Signed in</dt><dd id="prof-since"></dd>
+            <dt id="prof-until-t">Session ends</dt><dd id="prof-until"></dd>
+            <dt>Pieces</dt><dd id="prof-pieces"></dd>
+          </dl>
+        </div>
+        <div class="card">
+          <h2>Appearance</h2>
+          <div class="prof-theme">
+            <div>
+              <b>Theme</b>
+              <p class="muted small">System follows your device. Your choice is kept in this browser.</p>
+            </div>
+            <div id="prof-theme"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Privacy</h2>
+          <p class="muted">PocketComposer keeps only your email address, name and photo from Google, for as long as you
+            stay signed in. Your pieces are stored on this server and shared by everyone who can sign in.
+            <a href="/privacy" target="_blank" rel="noopener">Privacy</a> ·
+            <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+          <div class="actions wrap">
+            <a id="prof-signout" class="button" href="/auth/logout" hidden>⎋ Sign out</a>
+            <a class="button" href="#:settings">⚙ Settings</a>
+          </div>
         </div>
       </section>
 
@@ -384,6 +433,7 @@
     <div id="picker-browser" class="picker-body"></div>
   </dialog>
 
+  <script src="/static/account.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

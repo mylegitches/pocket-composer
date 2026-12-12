@@ -30,8 +30,9 @@
 
     <h2 id="signin">Signing in</h2>
     <p>PocketComposer uses <b>Sign in with Google</b>. Any Google account with a Gmail address can sign in; there's no
-      separate sign-up and no password to remember. You stay signed in for 30 days on each device. <b>Sign out</b> is at the
-      top right of the app.</p>
+      separate sign-up and no password to remember. You stay signed in for 30 days on each device. <b>Sign out</b> is in the menu
+      under your picture at the top right of the app, along with your <b>Profile</b>, <b>Settings</b> and the theme
+      (<b>System</b> follows your device, or pick <b>Light</b> or <b>Dark</b>; the choice is kept in that browser).</p>
     <p>If you see <i>"that account isn't allowed"</i>, you signed in with an account that isn't on the server's allow list.
       Choose <b>Use another Google account</b>.</p>
 
@@ -124,7 +125,7 @@ docker compose up -d --build      # then open http://localhost:8090</pre>
       <li><b>To your AI endpoint, only if you set one:</b> page images (at most 1600 px) for finding parts, tab photos, and
         FL Studio channel names for suggestions. With a local Ollama, nothing leaves your network.</li>
       <li><b>Links you paste:</b> the server downloads that one file or page. Links to private network addresses are refused.</li>
-      <li><b>Signing in:</b> your browser talks to Google; the server receives your verified email address.</li>
+      <li><b>Signing in:</b> your browser talks to Google; the server receives your verified email address, name and profile photo link.</li>
       <li>Nothing else: no analytics, no telemetry, no ads.</li>
     </ul>
 

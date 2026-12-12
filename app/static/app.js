@@ -294,12 +294,12 @@ function setTitle(section) {
 
 function showPage(which) {
   if (which === "settings") setTitle("Settings");
+  else if (which === "profile") setTitle("Profile");
   else if (which === "home") setTitle("Pieces");
   else if (which === "new") setTitle("New piece");
-  for (const id of ["home", "new", "project", "settings"]) $("#" + id).hidden = id !== which;
+  for (const id of ["home", "new", "project", "settings", "profile"]) $("#" + id).hidden = id !== which;
   $("#nav-home").classList.toggle("active", which === "home" || which === "project");
   $("#nav-new").classList.toggle("active", which === "new");
-  $("#nav-settings").classList.toggle("active", which === "settings");
   if (which !== "project") leavePlay();
 }
 
@@ -2114,11 +2114,12 @@ async function init() {
   state.aiTasks = settings.ai_tasks;
   state.byId = Object.fromEntries(state.instruments.map((i) => [i.id, i]));
   await loadProjects();
-  // #  Pieces · #:new · #:settings · #<piece> (Edit) · #<piece>/play
+  // #  Pieces · #:new · #:settings · #:profile · #<piece> (Edit) · #<piece>/play
   const fromHash = () => {
     const raw = location.hash.slice(1);
     stopPreview();
     if (raw === ":settings") openSettings();
+    else if (raw === ":profile") openProfile();
     else if (raw === ":new") { state.current = null; showPage("new"); }
     else if (!raw) { state.current = null; showPage("home"); loadProjects(); }
     else {
@@ -2130,11 +2131,31 @@ async function init() {
   fromHash();
   // Installable as an app (PWA): the service worker only adds an offline page; nothing is cached.
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-  // Signed in with Google (the internet address): offer to sign out. Not shown on the home network.
-  api("/auth/me").then((me) => {
-    const link = $("#nav-signout");
-    if (me.email && link) { link.hidden = false; link.title = me.email; }
-  }).catch(() => {});
+}
+
+// Who is using the app: the Google account on the internet address, or nobody (home network).
+let me = { email: null, home: true };
+const meReady = api("/auth/me").then((m) => { me = m; }).catch(() => {})
+  .then(() => window.pcAccount.mount($("#account"), me, { app: true }));
+
+const fmtDate = (t) => t ? new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : "—";
+
+async function openProfile() {
+  state.current = null;
+  showPage("profile");
+  await meReady;
+  $("#prof-avatar").replaceChildren(window.pcAccount.avatar(me, "xl"));
+  $("#prof-name").textContent = window.pcAccount.displayName(me);
+  $("#prof-email").textContent = me.email || "On the home network nobody needs to sign in.";
+  $("#prof-badge").textContent = me.email ? "Signed in with Google" : "Home network";
+  $("#prof-method").textContent = me.email ? "Google account" : "None needed on the home network";
+  for (const [id, t] of [["since", me.since], ["until", me.until]]) {
+    $(`#prof-${id}`).textContent = fmtDate(t);
+    $(`#prof-${id}`).hidden = $(`#prof-${id}-t`).hidden = !me.email;
+  }
+  $("#prof-signout").hidden = !me.email;
+  if (!$("#prof-theme").firstChild) $("#prof-theme").appendChild(window.pcAccount.themeControl());
+  api("/api/projects").then((list) => { $("#prof-pieces").textContent = String(list.length); }).catch(() => {});
 }
 
 init();
