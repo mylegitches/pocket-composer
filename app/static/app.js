@@ -269,7 +269,7 @@ async function loadProjects() {
   const ul = $("#pieces");
   ul.replaceChildren(...list.map(pieceCard));
   if (!list.length) {
-    ul.innerHTML = `<li class="pieces-empty card"><p><b>No pieces yet.</b> Add a photo, a PDF, a link, a MusicXML or MIDI
+    ul.innerHTML = `<li class="pieces-empty card"><p><b>No pieces yet.</b> Add a recording, a photo, a PDF, a link, a MusicXML or MIDI
       file, or an FL Studio project, and PocketComposer turns it into a MuseScore score you can play along with.</p>
       <a class="button primary" href="#:new">＋ Add your first piece</a></li>`;
   }
@@ -374,10 +374,12 @@ function render(p) {
   $("#flp-panel").hidden = kind !== "flp";
   $("#scan-panel").hidden = kind !== "scan";
   $("#tab-panel").hidden = kind !== "tab";
-  $("#title").readOnly = kind === "score";
+  $("#audio-panel").hidden = kind !== "audio";
+  $("#title").readOnly = kind === "score" || kind === "audio";
   if (kind === "flp") renderFlp(p);
   else if (kind === "scan") renderScan(p);
   else if (kind === "tab") renderTab(p);
+  else if (kind === "audio") renderAudio(p);
   else {
     $("#title").value = p.name;
     $("#meta").textContent = `${p.file} · converted as-is by MuseScore`;
@@ -493,6 +495,53 @@ function renderTab(p) {
   }
 }
 
+// A recording: the instruments the server heard in it, each with a listen button; tick the ones to write out.
+function renderAudio(p) {
+  const a = p.audio;
+  $("#title").value = p.name;
+  const mins = a.seconds ? `${Math.floor(a.seconds / 60)}:${String(Math.round(a.seconds % 60)).padStart(2, "0")}` : "";
+  $("#meta").textContent = `${p.file} · recording` + (mins ? ` · ${mins}` : "") + (a.tempo ? ` · about ${Math.round(a.tempo)} BPM` : "");
+  const busy = p.job && (p.job.state === "queued" || p.job.state === "running");
+  const box = $("#audio-stems");
+  box.innerHTML = "";
+  $("#audio-listen").hidden = a.analyzed || busy;
+  $("#audio-note").textContent = a.analyzed
+    ? "Tick what to write out, then Convert. Only the bass line can be written out so far; the others are here to listen to."
+    : busy ? "Listening for the instruments: splitting the song apart takes a few minutes."
+    : "The instruments haven't been found yet. You can still Convert: the bass line is written out either way.";
+  if (!a.analyzed) return;
+  const rows = [...a.stems].sort((x, y) => (y.present - x.present) || (y.transcribable - x.transcribable));
+  for (const s of rows) {
+    const row = document.createElement("div");
+    row.className = "stem" + (s.present ? "" : " faint");
+    row.innerHTML = `<label class="check"><input type="checkbox"> <span class="stem-name"></span></label>
+      <small class="muted stem-info"></small><span class="stem-play"></span>`;
+    const cb = row.querySelector("input");
+    cb.value = s.stem;
+    cb.disabled = !s.transcribable;
+    cb.checked = s.transcribable && a.selected.includes(s.stem);
+    row.querySelector(".stem-name").textContent = s.name;
+    row.querySelector(".stem-info").textContent = (s.present ? `plays in ${Math.round(s.playing * 100)}% of the song`
+      : "not heard clearly") + (s.transcribable ? "" : " · write-out coming later");
+    if (s.preview) {
+      const au = document.createElement("audio");
+      au.controls = true;
+      au.preload = "none";
+      au.src = s.preview;
+      row.querySelector(".stem-play").append(au);
+    }
+    box.append(row);
+  }
+}
+
+async function listenForInstruments() {
+  try {
+    const j = await api(`/api/projects/${encodeURIComponent(state.current)}/analyze`, { method: "POST" });
+    await openProject(state.current, state.view, true);
+    showJob(j);
+  } catch (e) { toast(e.message, true); }
+}
+
 function renderScan(p) {
   const plan = p.plan;
   const tab = p.read_as === "tab";
@@ -597,6 +646,8 @@ function showJob(job) {
   const what = job.kind === "playback" ? "Getting it ready to play"
     : job.kind === "parts" ? "Making printable parts"
     : job.kind === "detect" ? "Finding the parts"
+    : job.kind === "analyze" ? "Listening for the instruments"
+    : p?.kind === "audio" ? "Writing out the bass line"
     : p?.kind === "scan" && p.read_as === "tab" ? "Reading the tab with the AI and writing the score"
     : p?.kind === "scan" ? "Reading the notes and writing the score" : "Writing the score";
   $("#job-title").textContent = what + (job.state === "queued" ? " (waiting its turn)" : job.state === "failed"
@@ -1716,6 +1767,10 @@ async function convert() {
       if (!body.tracks.length) throw new Error("Pick at least one track");
       if (!formats.includes("gp5")) body.formats = [...formats, "gp5"];
     }
+    if (kind === "audio") {
+      body.stems = [...document.querySelectorAll("#audio-stems input:checked")].map((i) => i.value);
+      if (!body.stems.length) body.stems = state.project.audio.selected.length ? state.project.audio.selected : ["bass"];
+    }
     const p = await api(`/api/projects/${encodeURIComponent(state.current)}/convert`, {
       method: "POST", body: JSON.stringify(body),
     });
@@ -1731,16 +1786,24 @@ async function convert() {
   }
 }
 
+const AUDIO_RE = /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|aiff?|wma|webm)$/i;
+
 async function upload(fileList) {
   const files = [...(fileList || [])];
   if (!files.length) return;
   const fd = new FormData();
   for (const f of files) fd.append("files", f);
+  const recordings = files.every((f) => AUDIO_RE.test(f.name));
+  if (recordings) fd.append("quick", $("#audio-mode").value);
   const what = files.length > 1 ? `${files.length} files` : files[0].name;
   toast(`Uploading ${what}…`);
   try {
     const p = await api("/api/projects", { method: "POST", body: fd });
     await loadProjects();
+    if (p.created && p.created.length > 1) {
+      toast(`${p.created.length} recordings added. ` + ($("#audio-mode").value
+        ? "Each one's bass line is being written out, one after another." : "Each is being listened to in turn."));
+    }
     const h = "#" + encodeURIComponent(p.name);
     if (location.hash === h) openProject(p.name); else location.hash = h;
   } catch (e) { toast(e.message, true); }
@@ -2022,6 +2085,7 @@ async function init() {
   $("#save-nas").onclick = saveToNas;
   $("#make-parts").onclick = makeParts;
   for (const id of ["#upload", "#pick-photos", "#pick-camera"]) $(id).onchange = (e) => upload(e.target.files);
+  $("#audio-listen").onclick = listenForInstruments;
   initCamera();
   initFolderPickers();
   $("#add-pages").onchange = (e) => addPages(e.target.files);

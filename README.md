@@ -2,7 +2,7 @@
 
 # PocketComposer
 
-**Turn any music into a MuseScore score.** Give it a photo of a lead sheet, a scanned PDF of a band chart, a picture of a guitar tab, a link to a tab page, a MusicXML or MIDI file, or an FL Studio project. PocketComposer gives you back an editable MuseScore project (`.mscz`), plus a PDF, audio, MusicXML, MIDI and Guitar Pro. It runs in Docker, opens in any browser (phones too), and engraves with a headless copy of MuseScore Studio 4.
+**Turn any music into a MuseScore score.** Give it a photo of a lead sheet, a scanned PDF of a band chart, a picture of a guitar tab, a link to a tab page, a MusicXML or MIDI file, an FL Studio project, or a recording (the bass line for now). PocketComposer gives you back an editable MuseScore project (`.mscz`), plus a PDF, audio, MusicXML, MIDI and Guitar Pro. It runs in Docker, opens in any browser (phones too), and engraves with a headless copy of MuseScore Studio 4.
 
 ```
 docker compose up -d --build        # then open http://localhost:8090
@@ -19,6 +19,7 @@ docker compose up -d --build        # then open http://localhost:8090
 | 🎼 **MusicXML** (`.musicxml`, `.mxl`, `.xml`) | upload or link | Engraved straight away. Add Guitar Pro if you like. |
 | 🎹 **MIDI** (`.mid`) | upload or link | Imported and engraved by MuseScore. |
 | 🎛️ **FL Studio project** (`.flp`) | upload or link | Read directly; no MIDI export needed. Choose a MuseScore instrument for each channel, then convert. |
+| 🎧 **Recording** (MP3, WAV, FLAC, M4A, OGG…) | upload one or several | Demucs splits the song into bass, drums, vocals, guitar, piano and the rest; you see which ones play and can listen to each. Pick the bass and it's written out (pYIN pitch tracking, placed on the song's beat). **Quick: just the bass line** skips the picking, one piece per file. |
 
 A **MuseScore.com score page** has no notes in it, so pasting one gets you its official MusicXML download link to fetch (you need to be logged in) and upload.
 
@@ -83,6 +84,7 @@ photos / PDF ──► pages (300 dpi) ──► parts (AI or OCR) ──► hom
 tab photos ───► AI reads frets + rhythm ──► Guitar Pro ───────────────────────────┤
 Songsterr link / page ──► track download ──► Guitar Pro ──────────────────────────┤
 FL Studio .flp ──► patterns + playlist ──► your instrument mapping ──► music21 ────┼──► MuseScore 4 ──► .mscz .pdf .mp3 .mxl .mid .gp5
+recording ──► Demucs stems ──► instruments heard ──► bass pitch + beat ──► music21 ┤
 MusicXML / MIDI ──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -90,7 +92,7 @@ MusicXML / MIDI ─────────────────────�
 |---|---|
 | `musescore_maker/` | The sheet-music scanner: page rendering, part detection by OCR, homr OMR, clean-up (clef/key repair, multi-bar rests, bar lengths) and the Guitar Pro writer for scanned parts. |
 | `tabmaker/` | Tabs: the Songsterr reader, MusicXML → Guitar Pro (string and fret picking), and the tab-photo reader that uses your AI model. |
-| `flp2score/` | FL Studio reader and score builder, the MuseScore instrument catalogue, instrument previews, the AI layer (`ai.py`, `assist.py`, `aitest.py`) and conversion/export. |
+| `flp2score/` | FL Studio reader and score builder, recordings to bass scores (`audio.py`), the MuseScore instrument catalogue, instrument previews, the AI layer (`ai.py`, `assist.py`, `aitest.py`) and conversion/export. |
 | `app/` | FastAPI server and the web UI (plain HTML, CSS and JS). |
 
 ### FL Studio details
@@ -103,7 +105,7 @@ MusicXML / MIDI ─────────────────────�
 
 ## Running it
 
-**Docker (recommended).** `docker compose up -d --build` builds an image (about 3 GB) with MuseScore Studio 4.7.6, homr's models and Python. It serves port 8090. `data/` (your inputs and settings) and `output/` (results) are mounted from this folder. To browse a folder of FL Studio projects from the app, mount it read-only at `/library` (see the commented line in `docker-compose.yml`): a **🎛️ Studio** button then appears next to Files, with folder browsing and search, and importing copies the file in without touching the original. To save finished scores into a NAS folder, mount it writable at `/export` and name it with `EXPORT_LABEL`: a **💾 Save to …** button then copies the score, its audio and the printable parts into a subfolder per piece. To use another MuseScore version, change `MUSESCORE_VERSION` and `MUSESCORE_BUILD` in the `Dockerfile`.
+**Docker (recommended).** `docker compose up -d --build` builds an image (about 4 GB) with MuseScore Studio 4.7.6, homr's models, CPU-only PyTorch with the Demucs model, and Python. It serves port 8090. `data/` (your inputs and settings) and `output/` (results) are mounted from this folder. To browse a folder of FL Studio projects from the app, mount it read-only at `/library` (see the commented line in `docker-compose.yml`): a **🎛️ Studio** button then appears next to Files, with folder browsing and search, and importing copies the file in without touching the original. To save finished scores into a NAS folder, mount it writable at `/export` and name it with `EXPORT_LABEL`: a **💾 Save to …** button then copies the score, its audio and the printable parts into a subfolder per piece. To use another MuseScore version, change `MUSESCORE_VERSION` and `MUSESCORE_BUILD` in the `Dockerfile`.
 
 **Google sign-in for internet access.** On the home network (`http://<server>:8090`) no sign-in is needed. Requests that come through a reverse proxy (an `https://` address) need a Google account on the allow list. To set it up:
 

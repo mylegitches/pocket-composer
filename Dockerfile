@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libnss3 libasound2 libpulse0 libjack-jackd2-0 \
         libx11-6 libx11-xcb1 libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
         libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxrender1 \
-        libxi6 libsm6 libice6 libxext6 libxfixes3 libgssapi-krb5-2 fonts-dejavu-core \
+        libxi6 libsm6 libice6 libxext6 libxfixes3 libgssapi-krb5-2 fonts-dejavu-core ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Unpack the AppImage instead of running it (AppImages need FUSE, which containers usually lack).
@@ -39,6 +39,14 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # homr's recognition models (~300 MB) are downloaded once here, not on the first scan.
 RUN python -c "from homr import main as hm; hm.download_weights(segnet_use_gpu=False, transformer_use_gpu=False, coreml_encoder=False)"
+
+# Recordings: Demucs splits a song into instruments, librosa follows the bass line's pitch. CPU-only torch
+# (the default wheels bring GPU libraries this server has no use for). The Demucs model is fetched here too.
+ENV TORCH_HOME=/opt/torch
+COPY requirements-audio.txt .
+RUN pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir -r requirements-audio.txt \
+    && python -c "from demucs.pretrained import get_model; get_model('htdemucs_6s')"
 
 COPY musescore_maker ./musescore_maker
 COPY tabmaker ./tabmaker

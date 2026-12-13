@@ -51,7 +51,7 @@
             <input id="pick-camera" type="file" accept="image/*" capture="environment" hidden>
             <label class="pick" id="photos-btn"><input id="pick-photos" type="file" accept="image/*" multiple hidden>🖼️<span>Photos</span></label>
             <label class="pick" id="files-btn"><input id="upload" type="file" multiple hidden
-              accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.bmp,.mscz,.musicxml,.mxl,.xml,.mid,.midi,.flp,.html,.htm,.json">📁<span>Files</span></label>
+              accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.bmp,.mscz,.musicxml,.mxl,.xml,.mid,.midi,.flp,.html,.htm,.json,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aif,.aiff,.webm">📁<span>Files</span></label>
             <button type="button" id="pick-studio" class="pick" hidden>🎛️<span>Studio</span></button>
           </div>
           <form id="url-form" class="url-form">
@@ -59,7 +59,14 @@
               autocomplete="off" inputmode="url">
             <button type="submit" class="secondary">Add</button>
           </form>
-          <span class="drop-hint">Drop files here, or paste an image anywhere. Several photos become the pages of one piece.</span>
+          <label class="audio-mode">Recordings
+            <select id="audio-mode">
+              <option value="">find the instruments, then I pick</option>
+              <option value="bass">quick: just the bass line</option>
+            </select>
+          </label>
+          <span class="drop-hint">Drop files here, or paste an image anywhere. Several photos become the pages of one piece;
+            several recordings become one piece each.</span>
         </div>
         <div class="card how">
           <h2>What happens next</h2>
@@ -69,6 +76,10 @@
           <p><b>Guitar and bass tab:</b> photos → your AI model writes out the frets → Guitar Pro → score. A Songsterr
             link downloads the tracks instead.</p>
           <p><b>FL Studio projects:</b> each channel with notes becomes a part. You pick a MuseScore instrument for each.</p>
+          <p><b>Recordings (MP3, WAV, FLAC, M4A…):</b> the server splits the song into instruments and shows you which
+            ones it hears, with a listen button for each. Pick the ones to write out. For now that's the bass line: its
+            pitch is followed note by note and placed on the song's beat. <b>Quick: just the bass line</b> skips the
+            picking, so you can drop a stack of songs and get a bass score for each.</p>
           <p><b>MuseScore (.mscz), MusicXML and MIDI</b> go straight through MuseScore. Segno, coda and D.S./D.C. written as plain text are made to play.</p>
           <p class="muted small">Out: .mscz, PDF, audio you can play along with, MusicXML, MIDI and Guitar Pro.</p>
         </div>
@@ -238,6 +249,13 @@
           <h2>Tracks</h2>
           <p class="muted small">Pick the tracks to download from Songsterr. They become one Guitar Pro file and one score.</p>
           <div id="tab-tracks" class="tracks"></div>
+        </div>
+
+        <div id="audio-panel" class="card" hidden>
+          <h2>Instruments</h2>
+          <p id="audio-note" class="muted small"></p>
+          <div id="audio-stems" class="stems"></div>
+          <button type="button" id="audio-listen" class="secondary" hidden>Find the instruments</button>
         </div>
 
         <div id="scan-panel" hidden>

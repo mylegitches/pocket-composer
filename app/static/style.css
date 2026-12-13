@@ -636,3 +636,17 @@ body.fs-open { overflow: hidden; }
   .prof-facts { grid-template-columns: 1fr; gap: 0; }
   .prof-facts dd { margin-bottom: 8px; }
 }
+
+/* Recordings: the instruments heard, each with a listen button. */
+.audio-mode { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+.audio-mode select { max-width: 100%; }
+.stems { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.stem { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(120px, 1fr) auto; align-items: center; gap: 4px 12px;
+  padding: 6px 0; border-bottom: 1px solid var(--border); }
+.stem:last-child { border-bottom: 0; }
+.stem.faint { opacity: .6; }
+.stem audio { height: 34px; max-width: 260px; }
+@media (max-width: 640px) {
+  .stem { grid-template-columns: 1fr; }
+  .stem audio { max-width: 100%; width: 100%; }
+}
