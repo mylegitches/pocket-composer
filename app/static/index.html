@@ -62,7 +62,12 @@
           <label class="audio-mode">Recordings
             <select id="audio-mode">
               <option value="">find the instruments, then I pick</option>
+              <option value="all">quick: every instrument heard</option>
               <option value="bass">quick: just the bass line</option>
+              <option value="drums">quick: just the drums</option>
+              <option value="vocals">quick: just the vocals / lead</option>
+              <option value="guitar">quick: just the guitar</option>
+              <option value="piano">quick: just the piano / keys</option>
             </select>
           </label>
           <span class="drop-hint">Drop files here, or paste an image anywhere. Several photos become the pages of one piece;
@@ -77,9 +82,10 @@
             link downloads the tracks instead.</p>
           <p><b>FL Studio projects:</b> each channel with notes becomes a part. You pick a MuseScore instrument for each.</p>
           <p><b>Recordings (MP3, WAV, FLAC, M4A…):</b> the server splits the song into instruments and shows you which
-            ones it hears, with a listen button for each. Pick the ones to write out. For now that's the bass line: its
-            pitch is followed note by note and placed on the song's beat. <b>Quick: just the bass line</b> skips the
-            picking, so you can drop a stack of songs and get a bass score for each.</p>
+            ones it hears, with a listen button for each. Pick the ones to write out: bass, drums, vocals, guitar, piano
+            and the rest (horns, strings, synths), each as a single line or with chords. The notes are placed on the
+            song's beat; then you choose each part's MuseScore instrument and build the score. The <b>quick</b> modes
+            skip the picking, so you can drop a stack of songs and get, say, a bass score for each.</p>
           <p><b>MuseScore (.mscz), MusicXML and MIDI</b> go straight through MuseScore. Segno, coda and D.S./D.C. written as plain text are made to play.</p>
           <p class="muted small">Out: .mscz, PDF, audio you can play along with, MusicXML, MIDI and Guitar Pro.</p>
         </div>
@@ -221,7 +227,7 @@
         </div>
 
         <div id="job" class="card job" hidden>
-          <div class="job-head"><span id="job-spin" class="spinner"></span><b id="job-title"></b>
+          <div class="job-head"><span id="job-spin" class="spinner"></span><span id="job-mark" class="job-mark" hidden></span><b id="job-title"></b>
             <span id="job-pct" class="muted"></span>
             <button type="button" id="job-cancel" class="ghost" hidden>Cancel</button></div>
           <p class="muted small job-note">Runs on the server: you can close this page or switch pieces, and it carries
@@ -231,20 +237,40 @@
         </div>
 
         <div id="edit-view">
-        <div class="edit-head">
-          <div>
-            <label class="eyebrow" for="title">Score title</label>
-            <input id="title" class="title-input">
+        <nav class="steps" id="steps" aria-label="Steps">
+          <a class="step-tab" data-step="input"><b>1</b><span>Input</span><small id="sum-input"></small></a>
+          <a class="step-tab" data-step="choose"><b>2</b><span>What to make</span><small id="sum-choose"></small></a>
+          <a class="step-tab" data-step="review"><b>3</b><span>Review</span><small id="sum-review"></small></a>
+          <a class="step-tab" data-step="build"><b>4</b><span>Build</span><small id="sum-build"></small></a>
+        </nav>
+
+        <section class="step" data-step="input">
+          <div class="card">
+            <div class="card-head">
+              <h2>Input files</h2>
+              <div class="actions wrap">
+                <label class="button secondary scan-only"><input id="add-pages" type="file" accept="image/*,.pdf" multiple hidden>＋ Add pages</label>
+                <label class="button secondary not-scan" title="Swap in a newer version of the same file. Your choices are kept."><input id="replace-src" type="file" hidden>⇄ Replace with a newer version</label>
+              </div>
+            </div>
+            <ul id="src-files" class="src-files"></ul>
             <div id="meta" class="meta"></div>
+            <p id="src-hint" class="muted small"></p>
           </div>
-          <div class="actions wrap">
-            <button id="suggest" class="secondary flp-only" title="Ask the AI endpoint to pick instruments">✨ Suggest instruments</button>
-            <button id="reset" class="ghost flp-only" title="Forget saved choices and use the automatic guesses">Reset to guesses</button>
-            <button id="save" class="secondary flp-only">Save mapping</button>
-            <button id="rename" class="ghost" title="Change the name this piece has in the list and on its downloads">✎ Rename</button>
-            <button id="delete" class="ghost danger" title="Delete this project and its output">Delete</button>
+          <div class="card piece-actions-card">
+            <h2>This piece</h2>
+            <div class="actions wrap">
+              <button id="rename" class="secondary" title="Change the name this piece has in the list and on its downloads">✎ Rename</button>
+              <button id="delete" class="ghost danger" title="Delete this piece and its output">Delete piece</button>
+            </div>
           </div>
-        </div>
+        </section>
+
+        <section class="step" data-step="choose">
+          <div id="choose-intro" class="card"><p id="choose-text"></p>
+            <div id="notice" class="notice" hidden></div>
+            <p id="silent" class="silent"></p>
+          </div>
         <div id="tab-panel" class="card" hidden>
           <h2>Tracks</h2>
           <p class="muted small">Pick the tracks to download from Songsterr. They become one Guitar Pro file and one score.</p>
@@ -255,10 +281,13 @@
           <h2>Instruments</h2>
           <p id="audio-note" class="muted small"></p>
           <div id="audio-stems" class="stems"></div>
-          <button type="button" id="audio-listen" class="secondary" hidden>Find the instruments</button>
+          <div class="actions wrap">
+            <button type="button" id="audio-listen" class="primary" hidden>Find the instruments</button>
+            <button type="button" id="audio-write" class="primary" hidden>Write out the notes →</button>
+          </div>
         </div>
 
-        <div id="scan-panel" hidden>
+          <div id="scan-choose" hidden>
           <div class="card read-as">
             <label>These pages are
               <select id="read-as">
@@ -268,16 +297,49 @@
             </label>
             <p id="read-as-hint" class="muted small"></p>
           </div>
-          <div class="card" id="parts-card">
-            <div class="card-head">
-              <h2>Parts</h2>
-              <div class="actions wrap">
-                <label class="button ghost"><input id="add-pages" type="file" accept="image/*,.pdf" multiple hidden>+ Add pages</label>
-                <button id="detect-ai" class="secondary">✨ Find parts with AI</button>
-                <button id="detect-ocr" class="ghost">Find parts with OCR</button>
-              </div>
-            </div>
+
+          <div class="card" id="detect-card">
+            <h2>Find the parts</h2>
             <p id="plan-hint" class="muted small"></p>
+            <div class="actions wrap">
+              <button id="detect-ai" class="secondary">✨ Find parts with AI</button>
+              <button id="detect-ocr" class="ghost">Find parts with OCR</button>
+            </div>
+          </div>
+          </div>
+        </section>
+
+        <section class="step" data-step="review">
+          <div class="card">
+            <label class="eyebrow" for="title">Score title</label>
+            <input id="title" class="title-input">
+            <p id="review-text" class="muted small"></p>
+          </div>
+          <div id="map-panel">
+          <div class="table-wrap">
+            <table class="mapping">
+              <thead>
+                <tr>
+                  <th class="c-inc">Use</th>
+                  <th id="map-src-h">FL channel</th>
+                  <th>Part name <span class="hint" title="Rows with the same part name and instrument are merged into one part">ⓘ</span></th>
+                  <th>MuseScore instrument</th>
+                  <th>Options</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="actions wrap map-foot">
+            <button id="suggest" class="secondary flp-only" title="Ask the AI endpoint to pick instruments">✨ Suggest instruments</button>
+            <button id="reset" class="ghost" title="Forget saved choices and use the automatic guesses">Reset to guesses</button>
+            <button id="save" class="secondary">Save choices</button>
+          </div>
+          </div>
+          <div id="scan-review" hidden>
+          <div class="card" id="parts-card">
+            <h2>Parts</h2>
+            <p id="parts-hint" class="muted small">Check the part names and page ranges. The name picks the instrument (clef, transposition, sound).</p>
             <div class="table-wrap flat">
               <table class="mapping plan">
                 <thead><tr><th class="c-inc">Use</th><th>Part (instrument)</th><th>Pages</th><th>Clef</th><th>Key</th><th></th></tr></thead>
@@ -291,28 +353,10 @@
           </div>
           <h2>Pages</h2>
           <div id="thumbs" class="thumbs"></div>
-        </div>
+          </div>
+        </section>
 
-        <div id="flp-panel">
-        <div id="notice" class="notice" hidden></div>
-
-        <div class="table-wrap">
-          <table class="mapping">
-            <thead>
-              <tr>
-                <th class="c-inc">Use</th>
-                <th>FL channel</th>
-                <th>Part name <span class="hint" title="Channels with the same part name and instrument are merged into one part">ⓘ</span></th>
-                <th>MuseScore instrument</th>
-                <th>Options</th>
-              </tr>
-            </thead>
-            <tbody id="rows"></tbody>
-          </table>
-        </div>
-        <p id="silent" class="silent"></p>
-        </div>
-
+        <section class="step" data-step="build">
         <div class="convert-bar">
           <div class="formats">
             <span>Formats</span>
@@ -323,7 +367,7 @@
             <label><input type="checkbox" value="mp3" checked> audio (.mp3)</label>
             <label><input type="checkbox" value="gp5"> Guitar Pro (.gp5)</label>
           </div>
-          <button id="convert" class="primary">Convert</button>
+          <button id="convert" class="primary">Build the score</button>
         </div>
 
         <div id="result" class="result" hidden>
@@ -346,6 +390,12 @@
               rests where possible (for a folder open at two pages: turns before pages 3, 5, 7…).</p>
             <div id="print-downloads" class="downloads"></div>
           </div>
+        </div>
+                </section>
+
+        <div class="step-nav">
+          <button type="button" id="step-back" class="ghost">← Back</button>
+          <button type="button" id="step-next" class="primary">Next →</button>
         </div>
         </div>
 

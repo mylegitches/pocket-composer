@@ -225,7 +225,7 @@ const lastStates = {};
 function jobBadge(p) {
   const j = p.job;
   if (j?.state === "running") {
-    const what = j.kind === "detect" ? "finding parts" : "working";
+    const what = { detect: "finding parts", analyze: "listening", transcribe: "writing out" }[j.kind] || "working";
     return { text: j.progress ? `${what} ${Math.round(j.progress * 100)}%` : `${what}…`, cls: "busy", spin: true };
   }
   if (j?.state === "queued") return { text: "waiting", cls: "busy", spin: false };
@@ -234,8 +234,11 @@ function jobBadge(p) {
   return { text: "", cls: "" };
 }
 
-const KIND_LABEL = { flp: "FL Studio", scan: "Sheet music", score: "MusicXML / MIDI", tab: "Tab" };
-const hashFor = (name, view) => "#" + encodeURIComponent(name) + (view === "play" ? "/play" : "");
+const KIND_LABEL = { flp: "FL Studio", scan: "Sheet music", score: "MusicXML / MIDI", tab: "Tab", audio: "Recording" };
+// The Edit tab is four steps; each has its own address so any one can be opened (and come back to) directly.
+const STEPS = ["input", "choose", "review", "build"];
+const hashFor = (name, view) => "#" + encodeURIComponent(name) +
+  (view === "play" ? "/play" : STEPS.includes(view) ? "/" + view : "");
 
 function pieceCard(p) {
   const li = document.createElement("li");
@@ -303,11 +306,13 @@ function showPage(which) {
   if (which !== "project") leavePlay();
 }
 
-// The two tabs of a piece: Edit (instruments, parts, convert, downloads) and Play.
+// The two tabs of a piece: Edit (the four steps: input, what to make, review, build) and Play.
 function setView(view) {
+  if (STEPS.includes(view)) { state.step = view; view = "edit"; }
   state.view = view;
   const name = state.current;
   $("#edit-view").hidden = view !== "edit";
+  if (view === "edit") setStep(state.step || defaultStep(state.project));
   $("#play-view").hidden = view !== "play";
   for (const [id, v] of [["#tab-edit", "edit"], ["#tab-play", "play"]]) {
     $(id).href = hashFor(name, v);
@@ -352,6 +357,7 @@ function openSettings() {
 
 async function openProject(name, view = "edit", force = false) {
   const same = state.current === name && state.project?.name === name;
+  if (!same) state.step = null; // a different piece opens at the step it's up to
   state.current = name;
   showPage("project");
   $("#pname").textContent = name;
@@ -370,21 +376,32 @@ function render(p) {
   $("#pname").textContent = p.name;
   const kind = p.kind;
   document.querySelectorAll(".flp-only").forEach((el) => { el.hidden = kind !== "flp"; });
+  document.querySelectorAll(".scan-only").forEach((el) => { el.hidden = kind !== "scan"; });
+  document.querySelectorAll(".not-scan").forEach((el) => { el.hidden = kind === "scan"; });
   $("#suggest").hidden = kind !== "flp" || !p.ai?.configured;
-  $("#flp-panel").hidden = kind !== "flp";
-  $("#scan-panel").hidden = kind !== "scan";
+  $("#map-panel").hidden = kind !== "flp" && kind !== "audio";
+  $("#map-src-h").textContent = kind === "audio" ? "Instrument heard" : "FL channel";
+  $("#scan-choose").hidden = kind !== "scan";
+  $("#scan-review").hidden = kind !== "scan" || p.read_as === "tab";
   $("#tab-panel").hidden = kind !== "tab";
   $("#audio-panel").hidden = kind !== "audio";
-  $("#title").readOnly = kind === "score" || kind === "audio";
+  $("#choose-intro").hidden = kind === "scan";
+  $("#title").readOnly = kind === "score";
+  $("#notice").hidden = true;
+  $("#silent").textContent = "";
+  renderSources(p);
   if (kind === "flp") renderFlp(p);
   else if (kind === "scan") renderScan(p);
   else if (kind === "tab") renderTab(p);
   else if (kind === "audio") renderAudio(p);
   else {
     $("#title").value = p.name;
-    $("#meta").textContent = `${p.file} · converted as-is by MuseScore`;
+    $("#choose-text").textContent = "Nothing to choose: MuseScore reads this file as it is. Go on to Build.";
+    $("#review-text").textContent = "The score is converted as it is, so there's nothing to map.";
   }
+  if (kind === "flp" || kind === "audio") renderMapping(p);
   renderOutputs(p);
+  stepSummaries(p);
   // Show the job card while it runs, or if the last one failed; a finished job's card isn't needed.
   showJob(p.job && p.job.state !== "done" ? p.job : null);
   setView(state.view || "edit");
@@ -393,8 +410,10 @@ function render(p) {
 function renderFlp(p) {
   $("#title").value = p.mapping.title || p.name;
   $("#meta").textContent =
-    `${p.file} · FL ${p.fl_version.split(".").slice(0, 2).join(".")} · ${p.tempo} BPM · ${p.time_sig} · ${p.bars} bars` +
-    (p.mapping_saved ? " · mapping saved" : " · automatic guesses");
+    `FL ${p.fl_version.split(".").slice(0, 2).join(".")} · ${p.tempo} BPM · ${p.time_sig} · ${p.bars} bars`;
+  $("#choose-text").textContent = `Each FL channel with notes on the playlist becomes a part: ${p.channels.length} `
+    + `channel(s) here. In Review, untick the ones to leave out and pick a MuseScore instrument for each.`;
+  $("#review-text").textContent = p.mapping_saved ? "Your saved choices." : "Automatic guesses: change anything, then Save choices (or just Build).";
 
   const notice = $("#notice");
   const msgs = [];
@@ -402,7 +421,12 @@ function renderFlp(p) {
   if (p.audio_clips) msgs.push(`${p.audio_clips} audio clip(s) on the playlist are ignored (audio can't be turned into notes).`);
   notice.hidden = !msgs.length;
   notice.textContent = msgs.join(" ");
+  $("#silent").textContent = p.silent_channels.length
+    ? `Channels with no notes on the playlist (not in the score): ${p.silent_channels.join(", ")}` : "";
+}
 
+// Review: one row per FL channel, or per instrument written out of a recording.
+function renderMapping(p) {
   const byCh = Object.fromEntries(p.mapping.channels.map((c) => [c.channel, c]));
   const tbody = $("#rows");
   tbody.innerHTML = "";
@@ -411,8 +435,9 @@ function renderFlp(p) {
     const tr = $("#row-tpl").content.firstElementChild.cloneNode(true);
     tr.dataset.channel = ch.channel;
     $(".ch-name", tr).textContent = ch.name;
-    $(".ch-info", tr).textContent =
-      `${ch.notes} notes · ${ch.low}–${ch.high}` + (ch.patterns.length ? ` · ${ch.patterns.join(", ")}` : "");
+    $(".ch-info", tr).textContent = `${ch.notes} ${ch.written_as === "drum hits" ? "hits" : "notes"}`
+      + (ch.written_as === "drum hits" ? "" : ` · ${ch.low}–${ch.high}`)
+      + (ch.written_as ? ` · ${ch.written_as}` : "") + (ch.patterns?.length ? ` · ${ch.patterns.join(", ")}` : "");
     $(".inc", tr).checked = m.include;
     $(".part", tr).value = m.part;
     $(".staves", tr).value = m.staves;
@@ -423,8 +448,99 @@ function renderFlp(p) {
     tr.classList.toggle("off", !m.include);
     tbody.append(tr);
   }
-  $("#silent").textContent = p.silent_channels.length
-    ? `Channels with no notes on the playlist (not in the score): ${p.silent_channels.join(", ")}` : "";
+  if (!p.channels.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">${p.kind === "audio"
+      ? "No notes written out yet: pick the instruments in step 2 and press Write out the notes."
+      : "Nothing to map."}</td></tr>`;
+  }
+}
+
+// Step 1: the files the piece is made from.
+function renderSources(p) {
+  const ul = $("#src-files");
+  ul.innerHTML = "";
+  for (const f of p.files || [p.file]) {
+    const li = document.createElement("li");
+    li.textContent = f;
+    ul.append(li);
+  }
+  $("#meta").textContent = "";
+  $("#src-hint").textContent = {
+    scan: "Pages are read in this order. Add more pages any time; then find the parts again in step 2.",
+    flp: "Saved a newer version in FL Studio? Replace it here: your instrument choices are kept.",
+    audio: "Replacing the recording listens to it again.",
+    tab: "", score: "",
+  }[p.kind] || "";
+  const accept = { flp: ".flp", audio: ".mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aif,.aiff,.webm",
+    score: ".mscz,.musicxml,.mxl,.xml,.mid,.midi", tab: ".html,.htm,.json" }[p.kind] || "";
+  $("#replace-src").accept = accept;
+}
+
+// Where a piece is up to: the step it opens at.
+function defaultStep(p) {
+  if (!p) return "input";
+  if (p.outputs?.some((f) => f.kind === "mscz" && !f.part)) return "build";
+  if (p.kind === "audio") return p.audio.transcribed ? "review" : "choose";
+  if (p.kind === "scan") return p.plan || p.read_as === "tab" ? "review" : "choose";
+  if (p.kind === "flp") return "review";
+  if (p.kind === "tab") return "choose";
+  return "build";
+}
+
+function setStep(step) {
+  if (!STEPS.includes(step)) step = "input";
+  state.step = step;
+  document.querySelectorAll("#edit-view > section.step").forEach((el) => { el.hidden = el.dataset.step !== step; });
+  document.querySelectorAll("#steps .step-tab").forEach((a) => {
+    a.href = hashFor(state.current, a.dataset.step);
+    a.classList.toggle("active", a.dataset.step === step);
+    a.setAttribute("aria-current", a.dataset.step === step ? "step" : "false");
+  });
+  const i = STEPS.indexOf(step);
+  $("#step-back").hidden = i === 0;
+  $("#step-next").hidden = i === STEPS.length - 1;
+  const p = state.project;
+  const writeFirst = p?.kind === "audio" && step === "choose" && !p.audio.transcribed;
+  $("#step-next").textContent = writeFirst ? (p.audio.analyzed ? "Write out the notes →" : "Find the instruments →")
+    : `Next: ${$(`#steps [data-step="${STEPS[i + 1]}"] span`)?.textContent || ""} →`;
+}
+
+function goStep(step) {
+  const h = hashFor(state.current, step);
+  if (location.hash !== h) location.hash = h; else setStep(step);
+  scrollTo({ top: 0, behavior: "smooth" });
+}
+
+async function stepNext() {
+  const p = state.project;
+  const i = STEPS.indexOf(state.step);
+  if (p?.kind === "audio" && state.step === "choose" && !p.audio.transcribed) {
+    return p.audio.analyzed ? writeOutNotes() : listenForInstruments();
+  }
+  if (p?.kind === "scan" && state.step === "review" && document.querySelector("#plan-rows tr")) await savePlan(true);
+  goStep(STEPS[Math.min(i + 1, STEPS.length - 1)]);
+}
+
+// A line under each step saying what's set there.
+function stepSummaries(p) {
+  const n = (p.files || []).length;
+  $("#sum-input").textContent = p.kind === "scan" ? `${p.pages} page${p.pages === 1 ? "" : "s"}`
+    : (KIND_LABEL[p.kind] || p.kind);
+  let choose = "";
+  if (p.kind === "audio") {
+    const heard = p.audio.stems.filter((s) => s.present).length;
+    choose = !p.audio.analyzed ? "not listened to yet" : `${p.audio.selected.length} of ${heard} instrument${heard === 1 ? "" : "s"}`;
+  } else if (p.kind === "scan") choose = p.read_as === "tab" ? "tab" : p.plan ? `${p.plan.parts.length} part(s) found` : "parts not found yet";
+  else if (p.kind === "tab") choose = `${p.tracks.filter((t) => t.selected).length} track(s)`;
+  else if (p.kind === "flp") choose = `${p.channels.length} channel(s)`;
+  else choose = "nothing to choose";
+  $("#sum-choose").textContent = choose;
+  $("#sum-review").textContent = p.kind === "flp" || p.kind === "audio"
+    ? (p.channels.length ? (p.mapping_saved ? "choices saved" : "automatic guesses") : p.kind === "audio" ? "after writing out" : "")
+    : p.kind === "scan" && p.plan ? "part names, pages" : "title";
+  const built = p.outputs?.some((f) => f.kind === "mscz" && !f.part);
+  $("#sum-build").textContent = built ? "✓ built" : "not built yet";
+  void n;
 }
 
 // ---------------------------------------------------------------- sheet music (PDF / photos)
@@ -479,8 +595,10 @@ function planRow(part) {
 function renderTab(p) {
   $("#title").value = p.title || p.name;
   $("#title").readOnly = true;
-  $("#meta").textContent = `${p.file} · ${p.source === "songsterr" ? "Songsterr tab page" : "Songsterr part"}` +
+  $("#meta").textContent = `${p.source === "songsterr" ? "Songsterr tab page" : "Songsterr part"}` +
     (p.artist ? ` · ${p.artist}` : "");
+  $("#choose-intro").hidden = true;
+  $("#review-text").textContent = "Each track becomes a part, named as on Songsterr.";
   const box = $("#tab-tracks");
   box.innerHTML = "";
   for (const t of p.tracks) {
@@ -495,34 +613,56 @@ function renderTab(p) {
   }
 }
 
-// A recording: the instruments the server heard in it, each with a listen button; tick the ones to write out.
+// A recording: the instruments the server heard in it, each with a listen button. Tick the ones to write out
+// and say how (one line at a time, or chords); Write out the notes, then check their instruments in Review.
 function renderAudio(p) {
   const a = p.audio;
-  $("#title").value = p.name;
+  $("#title").value = p.title || p.name;
   const mins = a.seconds ? `${Math.floor(a.seconds / 60)}:${String(Math.round(a.seconds % 60)).padStart(2, "0")}` : "";
-  $("#meta").textContent = `${p.file} · recording` + (mins ? ` · ${mins}` : "") + (a.tempo ? ` · about ${Math.round(a.tempo)} BPM` : "");
+  $("#meta").textContent = "Recording" + (mins ? ` · ${mins}` : "") + (a.tempo ? ` · about ${Math.round(a.tempo)} BPM` : "");
+  $("#choose-intro").hidden = true;
+  $("#review-text").textContent = a.transcribed
+    ? "Pick the MuseScore instrument and part name for each. Untick one to leave it out of the score."
+    : "Write out the notes in step 2 first.";
   const busy = p.job && (p.job.state === "queued" || p.job.state === "running");
   const box = $("#audio-stems");
   box.innerHTML = "";
   $("#audio-listen").hidden = a.analyzed || busy;
+  $("#audio-write").hidden = !a.analyzed || busy || !a.transcribed; // the first write-out is the Next button
+  $("#audio-write").textContent = a.transcribed ? "Write out again" : "Write out the notes →";
   $("#audio-note").textContent = a.analyzed
-    ? "Tick what to write out, then Convert. Only the bass line can be written out so far; the others are here to listen to."
+    ? "Tick the instruments to write out. Single line suits a bass, a voice or a lead; Chords suits guitar and piano; "
+      + "Auto decides from what it hears. Writing out takes a minute or so."
     : busy ? "Listening for the instruments: splitting the song apart takes a few minutes."
-    : "The instruments haven't been found yet. You can still Convert: the bass line is written out either way.";
+    : "The instruments haven't been found yet.";
   if (!a.analyzed) return;
-  const rows = [...a.stems].sort((x, y) => (y.present - x.present) || (y.transcribable - x.transcribable));
+  const rows = [...a.stems].sort((x, y) => y.present - x.present);
   for (const s of rows) {
     const row = document.createElement("div");
     row.className = "stem" + (s.present ? "" : " faint");
     row.innerHTML = `<label class="check"><input type="checkbox"> <span class="stem-name"></span></label>
-      <small class="muted stem-info"></small><span class="stem-play"></span>`;
+      <small class="muted stem-info"></small><span class="stem-style"></span><span class="stem-play"></span>`;
     const cb = row.querySelector("input");
     cb.value = s.stem;
-    cb.disabled = !s.transcribable;
-    cb.checked = s.transcribable && a.selected.includes(s.stem);
+    cb.disabled = !s.present;
+    cb.checked = s.present && a.selected.includes(s.stem);
+    cb.onchange = audioChoiceChanged;
     row.querySelector(".stem-name").textContent = s.name;
     row.querySelector(".stem-info").textContent = (s.present ? `plays in ${Math.round(s.playing * 100)}% of the song`
-      : "not heard clearly") + (s.transcribable ? "" : " · write-out coming later");
+      : "not heard") + (s.written && a.selected.includes(s.stem) ? " · ✓ written out" : "");
+    if (s.styles) {
+      const sel = document.createElement("select");
+      sel.className = "style";
+      sel.dataset.stem = s.stem;
+      sel.setAttribute("aria-label", `How to write out ${s.name}`);
+      for (const [v, label] of Object.entries(s.styles)) sel.append(new Option(label, v));
+      sel.value = s.style;
+      sel.disabled = !s.present;
+      sel.onchange = audioChoiceChanged;
+      row.querySelector(".stem-style").append(sel);
+    } else {
+      row.querySelector(".stem-style").innerHTML = `<small class="muted">${s.style === "drums" ? "drum hits" : "single line"}</small>`;
+    }
     if (s.preview) {
       const au = document.createElement("audio");
       au.controls = true;
@@ -532,6 +672,33 @@ function renderAudio(p) {
     }
     box.append(row);
   }
+}
+
+const audioChoice = () => ({
+  stems: [...document.querySelectorAll("#audio-stems input:checked")].map((i) => i.value),
+  styles: Object.fromEntries([...document.querySelectorAll("#audio-stems select.style")].map((s) => [s.dataset.stem, s.value])),
+});
+
+// A changed choice needs writing out again before Review shows it.
+function audioChoiceChanged() {
+  const p = state.project;
+  if (!p?.audio) return;
+  p.audio.transcribed = false;
+  $("#audio-write").hidden = true;
+  setStep(state.step);
+}
+
+async function writeOutNotes() {
+  const choice = audioChoice();
+  if (!choice.stems.length) return toast("Tick at least one instrument", true);
+  try {
+    const j = await api(`/api/projects/${encodeURIComponent(state.current)}/transcribe`, {
+      method: "POST", body: JSON.stringify(choice),
+    });
+    await openProject(state.current, "choose", true);
+    showJob(j);
+    loadProjects();
+  } catch (e) { toast(e.message, true); }
 }
 
 async function listenForInstruments() {
@@ -546,23 +713,24 @@ function renderScan(p) {
   const plan = p.plan;
   const tab = p.read_as === "tab";
   $("#read-as").value = p.read_as || "notation";
-  $("#parts-card").hidden = tab;
+  $("#detect-card").hidden = tab;
   $("#read-as-hint").textContent = tab
     ? (p.ai?.configured ? `Convert sends the pages to ${p.ai.model}, which writes out every bar's frets and rhythm. `
       + "That becomes a Guitar Pro file and a score. Use a model that can read images. Long tabs can take a few minutes."
       : "Reading tab needs an AI endpoint: set one up on the Settings page.")
     : "The notes are read by homr on this server. The AI endpoint (or OCR) only finds the parts.";
   $("#title").value = p.title || p.name;
-  $("#meta").textContent = `${p.files.length > 1 ? p.files.length + " photos" : p.file} · ${p.pages} page(s)` +
-    (plan ? ` · ${plan.parts.length} part(s)` : " · parts not found yet");
+  $("#meta").textContent = `${p.pages} page(s)` + (plan ? ` · ${plan.parts.length} part(s)` : " · parts not found yet");
+  $("#review-text").textContent = tab ? "Tab is read straight into a score; there are no parts to check." : "";
   const aiOk = p.ai?.configured;
   $("#detect-ai").disabled = !aiOk;
   $("#detect-ai").title = aiOk ? `Read the pages with ${p.ai.model}` : "Set up an AI endpoint on the Settings page first";
   $("#plan-hint").textContent = plan
-    ? "Check the part names and page ranges, then Convert. The name picks the instrument (clef, transposition, sound)."
+    ? `Found ${plan.parts.length} part(s): check them in Review. Finding them again replaces that list.`
       + (plan.score_pages?.length ? ` Full-score pages left out: ${pageList(plan.score_pages)}.` : "")
-    : aiOk ? `Press “Find parts with AI” (${p.ai.model}), or just Convert: parts are found first.`
-      : "Press “Find parts with OCR”, or set up an AI endpoint on the Settings page to read the pages with AI.";
+    : aiOk ? `Find the parts with AI (${p.ai.model}) or OCR, or skip ahead to Build: parts are found first.`
+      : "Find the parts with OCR, or set up an AI endpoint on the Settings page to read the pages with AI.";
+  if (!plan) $("#plan-rows").innerHTML = "";
   const tbody = $("#plan-rows");
   tbody.innerHTML = "";
   for (const part of plan?.parts || []) tbody.append(planRow(part));
@@ -642,12 +810,16 @@ function showJob(job) {
   box.hidden = false;
   const running = job.state === "queued" || job.state === "running";
   $("#job-spin").hidden = !running;
+  const mark = $("#job-mark");
+  mark.hidden = running;
+  mark.textContent = job.state === "done" ? "✓" : "✕";
   const p = state.project;
   const what = job.kind === "playback" ? "Getting it ready to play"
     : job.kind === "parts" ? "Making printable parts"
     : job.kind === "detect" ? "Finding the parts"
     : job.kind === "analyze" ? "Listening for the instruments"
-    : p?.kind === "audio" ? "Writing out the bass line"
+    : job.kind === "transcribe" ? "Writing out the notes"
+    : p?.kind === "audio" ? "Writing out the notes and building the score"
     : p?.kind === "scan" && p.read_as === "tab" ? "Reading the tab with the AI and writing the score"
     : p?.kind === "scan" ? "Reading the notes and writing the score" : "Writing the score";
   $("#job-title").textContent = what + (job.state === "queued" ? " (waiting its turn)" : job.state === "failed"
@@ -681,7 +853,13 @@ let shownFinished = null;
 async function jobFinished(job) {
   if (shownFinished === job.id) return;
   shownFinished = job.id;
-  const view = state.view || "edit";
+  let view = state.view === "play" ? "play" : state.step || "edit";
+  if (job.state === "done" && state.view !== "play") {
+    view = { transcribe: "review", detect: "review", convert: "build", analyze: "choose" }[job.kind] || view;
+  }
+  if (STEPS.includes(view) && job.project === state.current) {
+    history.replaceState(null, "", hashFor(job.project, view)); // the address follows the step
+  }
   await openProject(job.project, view, true);
   showJob(job);
   if (job.result && job.kind === "convert") renderOutputs(state.project, job.result);
@@ -1756,20 +1934,20 @@ async function convert() {
   const btn = $("#convert");
   const formats = [...document.querySelectorAll(".formats input:checked")].map((i) => i.value);
   btn.disabled = true;
-  btn.innerHTML = `<span class="spinner"></span>Converting…`;
+  btn.innerHTML = `<span class="spinner"></span>Building…`;
   try {
     const kind = state.project.kind;
     const body = { formats };
-    if (kind === "flp") body.mapping = collectMapping();
+    if ((kind === "flp" || kind === "audio") && document.querySelector("#rows tr[data-channel]")) body.mapping = collectMapping();
     if (kind === "scan" && state.project.read_as !== "tab" && document.querySelector("#plan-rows tr")) body.plan = collectPlan();
     if (kind === "tab") {
       body.tracks = [...document.querySelectorAll("#tab-tracks input:checked")].map((i) => Number(i.value));
       if (!body.tracks.length) throw new Error("Pick at least one track");
       if (!formats.includes("gp5")) body.formats = [...formats, "gp5"];
     }
-    if (kind === "audio") {
-      body.stems = [...document.querySelectorAll("#audio-stems input:checked")].map((i) => i.value);
-      if (!body.stems.length) body.stems = state.project.audio.selected.length ? state.project.audio.selected : ["bass"];
+    if (kind === "audio" && state.project.audio.analyzed) {
+      const c = audioChoice();
+      if (c.stems.length) Object.assign(body, c);
     }
     const p = await api(`/api/projects/${encodeURIComponent(state.current)}/convert`, {
       method: "POST", body: JSON.stringify(body),
@@ -1781,7 +1959,7 @@ async function convert() {
   } catch (e) {
     toast(e.message, true);
   } finally {
-    btn.textContent = "Convert";
+    btn.textContent = "Build the score";
     btn.disabled = !$("#job").hidden && !$("#job-spin").hidden;
   }
 }
@@ -1802,7 +1980,7 @@ async function upload(fileList) {
     await loadProjects();
     if (p.created && p.created.length > 1) {
       toast(`${p.created.length} recordings added. ` + ($("#audio-mode").value
-        ? "Each one's bass line is being written out, one after another." : "Each is being listened to in turn."));
+        ? "Each one is being written out, one after another." : "Each is being listened to in turn."));
     }
     const h = "#" + encodeURIComponent(p.name);
     if (location.hash === h) openProject(p.name); else location.hash = h;
@@ -1846,6 +2024,23 @@ async function addPages(fileList) {
   try {
     render(await api(`/api/projects/${encodeURIComponent(state.current)}/pages`, { method: "POST", body: fd }));
     toast("Pages added. Find the parts again before converting.");
+  } catch (e) { toast(e.message, true); }
+}
+
+// Step 1: swap in a newer version of the piece's file (choices are kept).
+async function replaceSource(fileList) {
+  const f = fileList?.[0];
+  $("#replace-src").value = "";
+  if (!f || !state.current) return;
+  const fd = new FormData();
+  fd.append("file", f);
+  toast(`Replacing with ${f.name}…`);
+  try {
+    const p = await api(`/api/projects/${encodeURIComponent(state.current)}/source`, { method: "POST", body: fd });
+    render(p);
+    if (p.job) showJob(p.job);
+    loadProjects();
+    toast("Replaced. Build again to update the score.");
   } catch (e) { toast(e.message, true); }
 }
 
@@ -2086,6 +2281,10 @@ async function init() {
   $("#make-parts").onclick = makeParts;
   for (const id of ["#upload", "#pick-photos", "#pick-camera"]) $(id).onchange = (e) => upload(e.target.files);
   $("#audio-listen").onclick = listenForInstruments;
+  $("#audio-write").onclick = writeOutNotes;
+  $("#step-next").onclick = stepNext;
+  $("#step-back").onclick = () => goStep(STEPS[Math.max(0, STEPS.indexOf(state.step) - 1)]);
+  $("#replace-src").onchange = (e) => replaceSource(e.target.files);
   initCamera();
   initFolderPickers();
   $("#add-pages").onchange = (e) => addPages(e.target.files);
@@ -2178,7 +2377,7 @@ async function init() {
   state.aiTasks = settings.ai_tasks;
   state.byId = Object.fromEntries(state.instruments.map((i) => [i.id, i]));
   await loadProjects();
-  // #  Pieces · #:new · #:settings · #:profile · #<piece> (Edit) · #<piece>/play
+  // #  Pieces · #:new · #:settings · #:profile · #<piece> (Edit, at the step it's up to) · #<piece>/<step> · #<piece>/play
   const fromHash = () => {
     const raw = location.hash.slice(1);
     stopPreview();
@@ -2187,8 +2386,11 @@ async function init() {
     else if (raw === ":new") { state.current = null; showPage("new"); }
     else if (!raw) { state.current = null; showPage("home"); loadProjects(); }
     else {
-      const isPlay = raw.endsWith("/play");
-      openProject(decodeURIComponent(isPlay ? raw.slice(0, -5) : raw), isPlay ? "play" : "edit");
+      const m = raw.match(/^(.*)\/(play|input|choose|review|build)$/);
+      const name = decodeURIComponent(m ? m[1] : raw);
+      const view = m ? m[2] : "edit";
+      if (view === "edit" && state.current !== name) state.step = null;
+      openProject(name, view);
     }
   };
   window.addEventListener("hashchange", fromHash);

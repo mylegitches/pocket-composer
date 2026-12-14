@@ -23,7 +23,9 @@
     <ol>
       <li><a href="/auth/login?next=/">Sign in with Google</a>.</li>
       <li>Press <b>＋ New</b>, then take a photo, pick files, paste a link or drop files onto the page.</li>
-      <li>Check the parts table, then press <b>Convert</b>.</li>
+      <li>The piece opens in four steps, and you can click any of them at any time: <b>1 Input</b> (the files; add pages or
+        swap in a newer version), <b>2 What to make</b> (parts, instruments or tracks), <b>3 Review</b> (title, part names,
+        MuseScore instruments) and <b>4 Build</b>. Press <b>Build the score</b> there.</li>
       <li>When the piece shows <b>✓ scored</b>, open <b>▶ Play</b> to listen along, or download the files.</li>
     </ol>
     <pre>photo / PDF / tab / MIDI / .flp → parts → notes → MuseScore → .mscz .pdf .mp3 .mxl .mid .gp5</pre>
@@ -56,20 +58,29 @@
       <tr><td>🎼 MusicXML, 🎹 MIDI, 🎵 MuseScore .mscz</td><td>Upload or link</td><td>Engraved straight away.</td></tr>
       <tr><td>🎛️ FL Studio project (.flp)</td><td>Upload or link</td><td>Choose a MuseScore instrument for each channel, then convert.</td></tr>
       <tr><td>🎧 Recording (MP3, WAV, FLAC, M4A, OGG…)</td><td>Upload one or several</td><td>The song is split into instruments
-        and you see which ones are playing, each with a listen button. Tick what to write out and convert. For now that's the
-        bass line.</td></tr>
+        and you see which ones are playing, each with a listen button. Tick what to write out, check their instruments, build.</td></tr>
     </table>
     <h3 id="recordings">Recordings</h3>
     <p>Before uploading, choose under <b>Recordings</b> on the New piece page:</p>
     <ul>
       <li><b>Find the instruments, then I pick</b>: the server splits the song into bass, drums, vocals, guitar, piano and
-        everything else, shows which ones it hears, and lets you listen to each on its own. Tick Bass and press Convert.</li>
-      <li><b>Quick: just the bass line</b>: no picking. Each recording goes straight to a bass score. Drop a whole stack of
-        songs at once and each becomes its own piece, converted one after another.</li>
+        everything else, shows which ones it hears, and lets you listen to each on its own. In step 2, tick the ones to
+        write out and press <b>Write out the notes</b>. In step 3, pick each one's MuseScore instrument and part name, then
+        build.</li>
+      <li><b>Quick</b> (every instrument heard, or just the bass, drums, vocals, guitar or piano): no picking. Each
+        recording goes straight to a score. Drop a whole stack of songs at once and each becomes its own piece, built one
+        after another.</li>
     </ul>
-    <p>The bass is written for electric bass (an octave above how it sounds, as bass parts are), on the song's beat in 4/4,
-      rounded to sixteenth notes. Splitting a song takes a few minutes, so expect about a minute or two per minute of music.
-      Writing out guitar, piano, vocals and other instruments is coming later.</p>
+    <p>How each instrument is written out:</p>
+    <ul>
+      <li><b>Single line</b> (bass, vocals, a lead): the pitch is followed one note at a time.</li>
+      <li><b>Chords</b> (guitar, piano, horns, strings): Spotify's Basic Pitch model finds every note, chords included.</li>
+      <li><b>Auto</b>: chords, or a single line when there are hardly any chords.</li>
+      <li><b>Drums</b>: kick, snare and hi-hat hits, on a drum staff.</li>
+    </ul>
+    <p>Notes are placed on the song's beat in 4/4 and rounded to sixteenth notes. Bass is written for electric bass (an
+      octave above how it sounds, as bass parts are). Splitting a song takes a few minutes, so expect about a minute or two
+      per minute of music; writing out the notes adds a minute or so.</p>
     <p>Photographing a chart one page at a time? Open the piece and use <b>＋ Add pages</b>, or paste an image while it's open.
       Name page files like <code>Trumpet-01.jpg</code>, <code>Trumpet-02.jpg</code> to keep a part's pages in order.</p>
     <div class="note info"><b>Tip:</b> a straight, evenly lit photo with the whole page in frame reads far better than a
@@ -150,9 +161,9 @@ docker compose up -d --build      # then open http://localhost:8090</pre>
         often need fixing.</li>
       <li>Tab photos are only as good as the AI model reading them.</li>
       <li>FL Studio: only piano-roll notes become notation. Audio clips, automation and tempo changes within the song are ignored.</li>
-      <li>Recordings: the bass line is followed one note at a time, so chords, double stops and very fast runs come out
-        simplified, and swing is written straight. Songs that change tempo or time signature are written at one tempo in 4/4.
-        Recordings up to 15 minutes.</li>
+      <li>Recordings: a computer's transcription is a strong first draft, not a finished part. Expect to tidy it in MuseScore,
+        above all for dense mixes. Swing is written straight; songs that change tempo or time signature are written at one
+        tempo in 4/4; drums are kick, snare and hi-hat only. Recordings up to 15 minutes.</li>
       <li>Songsterr downloads may stop working if Songsterr changes its data files.</li>
       <li>Guitar Pro output is <code>.gp5</code>; the newer <code>.gp</code> format isn't written.</li>
     </ul>

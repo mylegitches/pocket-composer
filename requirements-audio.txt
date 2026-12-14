@@ -2,3 +2,10 @@
 demucs>=4.0
 librosa>=0.10
 soundfile>=0.12
+# Basic Pitch (chords and lines from guitar, piano, horns, strings…) runs its ONNX model with onnxruntime.
+# basic-pitch itself is installed with --no-deps (see Dockerfile): its own requirements pull in TensorFlow.
+onnxruntime>=1.17
+pretty_midi>=0.2.10
+mir_eval>=0.7
+resampy>=0.2.2,<0.4.3
+scikit-learn

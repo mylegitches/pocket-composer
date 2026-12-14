@@ -40,12 +40,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 # homr's recognition models (~300 MB) are downloaded once here, not on the first scan.
 RUN python -c "from homr import main as hm; hm.download_weights(segnet_use_gpu=False, transformer_use_gpu=False, coreml_encoder=False)"
 
-# Recordings: Demucs splits a song into instruments, librosa follows the bass line's pitch. CPU-only torch
+# Recordings: Demucs splits a song into instruments; librosa follows single lines, Basic Pitch writes out chords. CPU-only torch
 # (the default wheels bring GPU libraries this server has no use for). The Demucs model is fetched here too.
 ENV TORCH_HOME=/opt/torch
 COPY requirements-audio.txt .
 RUN pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r requirements-audio.txt \
+    && pip install --no-cache-dir --no-deps basic-pitch==0.4.0 \
     && python -c "from demucs.pretrained import get_model; get_model('htdemucs_6s')"
 
 COPY musescore_maker ./musescore_maker

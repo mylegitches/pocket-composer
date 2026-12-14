@@ -291,25 +291,79 @@ def _tab_tracks(d: Path, meta: dict) -> list:
         return [meta["defaultPartId"]]
 
 
-def _audio_pick(d: Path, info: dict | None) -> list[str]:
+def _read_audio_pick(d: Path) -> dict:
+    """audio_pick.json: {"stems": [...], "styles": {stem: style}} (older pieces saved just the list)."""
     try:
-        return json.loads((d / "audio_pick.json").read_text(encoding="utf-8"))
+        v = json.loads((d / "audio_pick.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return [r["stem"] for r in (info or {}).get("stems", []) if r["present"] and r["transcribable"]]
+        return {}
+    return {"stems": v, "styles": {}} if isinstance(v, list) else v
+
+
+def _save_audio_pick(d: Path, stems: list[str], styles: dict[str, str]) -> None:
+    (d / "audio_pick.json").write_text(json.dumps({"stems": stems, "styles": styles}), encoding="utf-8")
+
+
+def _audio_pick(d: Path, info: dict | None) -> list[str]:
+    """The stems to write out: the saved choice ("all" = every one heard), or every one heard."""
+    heard = [r["stem"] for r in (info or {}).get("stems", []) if r["present"]]
+    stems = _read_audio_pick(d).get("stems")
+    if not stems or stems == ["all"]:
+        return heard
+    return [s for s in stems if s in audio.STEMS]
+
+
+def _audio_styles(d: Path) -> dict[str, str]:
+    st = _read_audio_pick(d).get("styles") or {}
+    return {s: v for s, v in st.items() if s in audio.STEMS and v in audio.STYLES}
+
+
+def _audio_mapping(d: Path, title: str, written: dict[str, str]) -> mapping.Mapping:
+    """Instruments for the written-out stems: saved choices over the defaults."""
+    m = audio.default_mapping(title, written)
+    saved = mapping.load(d)
+    if saved:
+        m.title = saved.title or m.title
+        for ch, cm in saved.channels.items():
+            if ch in m.channels:
+                m.channels[ch] = cm
+    return m
 
 
 def _audio_summary(name: str, d: Path) -> dict:
-    """Instruments heard in a recording (once it has been listened to) and which ones to write out."""
+    """Instruments heard in a recording (once it has been listened to), which ones to write out and how,
+    and, for the ones already written out, their notes and instruments (the Review step)."""
     info = audio.analysis(_work(name))
     previews = OUTPUT_DIR / name / "audio-stems"
-    stems = []
+    selected = _audio_pick(d, info)
+    styles = _audio_styles(d)
+    stems, channels, written = [], [], {}
     for r in (info or {}).get("stems", []):
         mp3 = previews / f"{r['stem']}.mp3"
+        saved = audio.saved_notes(_work(name), r["stem"])
+        style = audio.style_for(r["stem"], styles.get(r["stem"]))
+        fresh = saved is not None and saved.get("style") == style
         stems.append({**r, "preview": f"/api/projects/{name}/files/audio-stems/{mp3.name}?v={int(mp3.stat().st_mtime)}"
-                      if mp3.is_file() else None})
-    return {"title": name, "audio": {"analyzed": info is not None, "tempo": (info or {}).get("tempo"),
-                                     "seconds": (info or {}).get("seconds"), "stems": stems,
-                                     "selected": _audio_pick(d, info), "transcribable": audio.TRANSCRIBABLE}}
+                      if mp3.is_file() else None, "style": style,
+                      "styles": None if r["stem"] in audio.FIXED_STYLE else audio.STYLES,
+                      "written": fresh})
+        if fresh and r["stem"] in selected and len(saved["notes"]) >= 8:
+            keys = [x[2] for x in saved["notes"]]
+            written[r["stem"]] = saved["as"]
+            channels.append({"channel": audio.channel_of(r["stem"]), "name": r["name"].split(" (")[0],
+                             "notes": len(keys), "low": _note(min(keys)), "high": _note(max(keys)),
+                             "distinct_keys": len(set(keys)), "patterns": [],
+                             "written_as": {"line": "single line", "chords": "notes and chords",
+                                            "drums": "drum hits"}[saved["as"]]})
+    title = (mapping.load(d) or mapping.Mapping()).title or name
+    return {"title": title, "audio": {"analyzed": info is not None, "tempo": (info or {}).get("tempo"),
+                                      "seconds": (info or {}).get("seconds"), "stems": stems,
+                                      "selected": selected, "transcribable": audio.TRANSCRIBABLE,
+                                      "transcribed": bool(channels) and all(s in written for s in selected
+                                                                            if any(x["stem"] == s and x["present"]
+                                                                                   for x in stems))},
+            "channels": channels, "mapping": _audio_mapping(d, title, written).to_json(),
+            "mapping_saved": (d / mapping.FILE_NAME).exists()}
 
 
 def _tab_summary(d: Path, f: Path) -> dict:
@@ -688,8 +742,8 @@ def list_projects() -> list[dict]:
 async def upload_project(files: list[UploadFile] = File(...), quick: str = Form("")) -> dict:
     """One .flp, one MusicXML/MIDI file, a PDF / several photos (pages, in the order picked), or recordings.
 
-    Recordings are listened to straight away (which instruments play). quick="bass" writes out the bass line
-    without asking; several recordings can be sent at once, each becomes its own piece."""
+    Recordings are listened to straight away (which instruments play). quick="bass" (or another instrument, or
+    "all") writes it out without asking; several recordings can be sent at once, each becomes its own piece."""
     files = [f for f in files if f.filename]
     if not files:
         raise HTTPException(400, "no file")
@@ -697,8 +751,8 @@ async def upload_project(files: list[UploadFile] = File(...), quick: str = Form(
     if any(e not in UPLOAD_EXTS for e in exts):
         raise HTTPException(400, "upload a PDF or photos of sheet music or tab, MusicXML, MIDI, an FL Studio .flp, "
                                  "a recording (MP3, WAV, FLAC, M4A…), or a saved Songsterr page")
-    if quick and quick not in audio.TRANSCRIBABLE:
-        raise HTTPException(400, f"quick mode can write out: {', '.join(audio.TRANSCRIBABLE)}")
+    if quick and quick not in audio.TRANSCRIBABLE and quick != "all":
+        raise HTTPException(400, f"quick mode can write out: {', '.join(audio.TRANSCRIBABLE)} or all")
     if all(e in audio.AUDIO_EXTS for e in exts):
         made = [await _new_recording(f, quick) for f in files]
         first = _summary(made[0])
@@ -732,8 +786,9 @@ async def _new_recording(f: UploadFile, quick: str) -> str:
         shutil.copyfileobj(f.file, fh)
     _check_new_project(d, stem, f.filename)
     if quick:
-        (d / "audio_pick.json").write_text(json.dumps([quick]), encoding="utf-8")
-        _queue_job(stem, "convert", {"formats": ["mscz", "pdf", "mp3"], "stems": [quick]})
+        stems = ["all"] if quick == "all" else [quick]  # "all": whatever is heard, decided after listening
+        _save_audio_pick(d, stems, {})
+        _queue_job(stem, "convert", {"formats": ["mscz", "pdf", "mp3"], "stems": stems})
     else:
         _queue_job(stem, "analyze", {})
     return stem
@@ -1014,6 +1069,46 @@ async def add_pages(name: str, files: list[UploadFile] = File(...)) -> dict:
         sheet.render_pages(d, work)
     except Exception as e:
         raise HTTPException(400, f"couldn't read the new pages: {e}") from e
+    return _summary(name)
+
+
+@app.post("/api/projects/{name}/source")
+async def replace_source(name: str, file: UploadFile = File(...)) -> dict:
+    """Swap in a newer version of a piece's file (an .flp saved again, a better recording…). Choices are kept."""
+    d = _project_dir(name)
+    kind, srcs = _sources(d)
+    if kind == "scan":
+        raise HTTPException(400, "add pages instead")
+    if _active_job(name):
+        raise HTTPException(409, "wait for the running job to finish")
+    ext = Path(file.filename or "").suffix.lower()
+    family = {"flp": {".flp"}, "score": SCORE_EXTS, "tab": TAB_EXTS, "audio": audio.AUDIO_EXTS}.get(kind, set())
+    if ext not in family:
+        raise HTTPException(400, f"pick the same kind of file ({', '.join(sorted(family))})")
+    tmp = d / f".incoming{ext}"
+    with tmp.open("wb") as fh:
+        shutil.copyfileobj(file.file, fh)
+    try:
+        if kind == "flp":
+            flp.read(tmp)
+        elif kind == "tab":
+            _read_tab_source(tmp)
+        elif kind == "audio":
+            secs = audio.duration(tmp)
+            if secs < 2 or secs > AUDIO_MAX_MIN * 60:
+                raise ValueError(f"recordings from 2 seconds to {AUDIO_MAX_MIN} minutes work")
+    except Exception as e:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(400, f"couldn't use {file.filename}: {e}") from e
+    new = d / (f"{srcs[0].stem}{ext}" if kind == "flp" else f"{name}{ext}")
+    for old in srcs:
+        old.unlink(missing_ok=True)
+    tmp.rename(new)
+    if kind == "audio":
+        for old in (_work(name), OUTPUT_DIR / name / "audio-stems"):
+            if old.exists():
+                shutil.rmtree(old)  # a different recording: listen again
+        _queue_job(name, "analyze", {})
     return _summary(name)
 
 
@@ -1326,6 +1421,29 @@ class DetectIn(BaseModel):
     use_ai: bool = True
 
 
+class TranscribeIn(BaseModel):
+    stems: list[str] = []
+    styles: dict[str, str] = {}
+
+
+def _save_audio_choice(d: Path, stems: list[str], styles: dict[str, str]) -> list[str]:
+    stems = [s for s in stems if s in audio.STEMS]
+    if not stems:
+        raise HTTPException(400, "Pick at least one instrument to write out.")
+    _save_audio_pick(d, stems, {s: v for s, v in styles.items() if s in audio.STEMS and v in audio.STYLES})
+    return stems
+
+
+@app.post("/api/projects/{name}/transcribe")
+def transcribe_recording(name: str, body: TranscribeIn) -> dict:
+    """Recordings: write out the notes of the chosen instruments (a background job), for the Review step."""
+    d = _project_dir(name)
+    if _sources(d)[0] != "audio":
+        raise HTTPException(400, "only recordings are written out")
+    stems = _save_audio_choice(d, body.stems, body.styles)
+    return _queue_job(name, "transcribe", {"stems": stems})
+
+
 @app.post("/api/projects/{name}/analyze")
 def analyze_recording(name: str) -> dict:
     """Recordings: split the song into instruments and find which ones play (a background job)."""
@@ -1353,6 +1471,7 @@ class ConvertIn(BaseModel):
     plan: PlanIn | None = None
     tracks: list[int] | None = None  # tab projects: Songsterr track ids
     stems: list[str] | None = None  # recordings: the instruments to write out
+    styles: dict[str, str] | None = None  # recordings: single line / chords for each
 
 
 @app.post("/api/projects/{name}/convert")
@@ -1366,19 +1485,13 @@ def run_convert(name: str, body: ConvertIn) -> dict:
         raise HTTPException(400, "Reading tab from photos needs an AI endpoint: set one up on the Settings page.")
     if kind == "scan" and body.plan is not None and sheet.read_as(d) != "tab":
         save_plan(name, body.plan)
-    if kind == "flp" and body.mapping is not None:
+    if kind in ("flp", "audio") and body.mapping is not None:
         mapping.save(d, mapping.Mapping.from_json(body.mapping.model_dump()))
     if kind == "tab" and body.tracks:
         (d / "tracks.json").write_text(json.dumps(body.tracks), encoding="utf-8")
     params: dict = {"formats": [x for x in body.formats if x in FORMATS]}
-    if kind == "audio":
-        stems = [s for s in (body.stems or []) if s in audio.STEMS]
-        if not stems:
-            raise HTTPException(400, "Pick at least one instrument to write out.")
-        if bad := [audio.STEMS[s][0] for s in stems if s not in audio.TRANSCRIBABLE]:
-            raise HTTPException(400, f"{', '.join(bad)} can't be written out yet; only the bass can.")
-        (d / "audio_pick.json").write_text(json.dumps(stems), encoding="utf-8")
-        params["stems"] = stems
+    if kind == "audio" and body.stems is not None:
+        params["stems"] = _save_audio_choice(d, body.stems, body.styles or _audio_styles(d))
     job = _queue_job(name, "convert", params)
     summary = _summary(name)
     summary["job"] = job
@@ -1401,6 +1514,16 @@ def _run_job(j: dict, log, progress) -> dict | None:
 
     if j["kind"] == "analyze":
         audio.analyze(files[0], _work(name), out_dir / "audio-stems", log, progress)
+        return {"parts": [], "failed": []}
+
+    if j["kind"] == "transcribe":
+        info, start = audio.analysis(_work(name)), 0.0
+        if info is None:
+            info = audio.analyze(files[0], _work(name), out_dir / "audio-stems", log, lambda f: progress(0.7 * f))
+            start = 0.7
+        parts = audio.transcribe(info, _work(name), _audio_pick(d, info), _audio_styles(d), log,
+                                 lambda f: progress(start + (1 - start) * f))
+        log(f"Done: {len(parts)} instrument(s) written out. Check the instruments, then build the score.")
         return {"parts": [], "failed": []}
 
     if j["kind"] == "parts":
@@ -1500,14 +1623,19 @@ def _run_job(j: dict, log, progress) -> dict | None:
         info = audio.analysis(_work(name))
         if info is None:
             info = audio.analyze(files[0], _work(name), out_dir / "audio-stems", log, lambda f: progress(0.75 * f))
-        stems = params.get("stems") or _audio_pick(d, info)
-        proj, m = audio.transcribe(info, _work(name), stems, name, log)
+        stems = _audio_pick(d, info)
+        proj, _m = audio.score_project(info, _work(name), stems, _audio_styles(d), name, log,
+                                       lambda f: progress(0.75 + 0.07 * f))
+        written = {st: audio.saved_notes(_work(name), st)["as"] for st in audio.STEMS
+                   if audio.channel_of(st) + 1 in proj.patterns}
+        m = _audio_mapping(d, name, written)
         progress(0.82)
         log("Writing the score…")
         s, report = score_builder.build(proj, m)
         out_dir.mkdir(parents=True, exist_ok=True)
+        title = m.title or name
         xml = score_builder.write_musicxml(s, out_dir / f"{name}.musicxml")
-        res = export_file(xml, out_dir, name, formats, title=name)
+        res = export_file(xml, out_dir, name, formats, title=title)
         res.parts = report["parts"]
     else:  # MusicXML / MIDI: MuseScore reads it directly
         log("MuseScore: writing the score…")
