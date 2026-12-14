@@ -26,8 +26,24 @@
       <li>The piece opens in four steps, and you can click any of them at any time: <b>1 Input</b> (the files; add pages or
         swap in a newer version), <b>2 What to make</b> (parts, instruments or tracks), <b>3 Review</b> (title, part names,
         MuseScore instruments) and <b>4 Build</b>. Press <b>Build the score</b> there.</li>
-      <li>When the piece shows <b>✓ scored</b>, open <b>▶ Play</b> to listen along, or download the files.</li>
+      <li>When the piece reaches <b>Done</b>, open <b>▶ Play</b> to listen along, or download the files.</li>
     </ol>
+    <h3 id="board">The Pieces board</h3>
+    <p>The Pieces page is a board with one column per stage. Each piece is a card that moves across as it goes:</p>
+    <table>
+      <tr><th>Column</th><th>Who</th><th>What happens there</th></tr>
+      <tr><td>Listening</td><td>⚙ Server</td><td>Recordings are split into instruments.</td></tr>
+      <tr><td>What to make</td><td>👤 You</td><td>Pick the instruments, parts or tracks to write out.</td></tr>
+      <tr><td>Writing out</td><td>⚙ Server</td><td>Notes, chords and drum hits are written out; scanned pages are split into parts.</td></tr>
+      <tr><td>Review</td><td>👤 You</td><td>Check the title, part names and MuseScore instruments.</td></tr>
+      <tr><td>Building</td><td>⚙ Server</td><td>The score, its audio and the Play screen are made.</td></tr>
+      <tr><td>Done</td><td></td><td>Ready to play and download.</td></tr>
+    </table>
+    <p>Every column is a queue. The server's columns show what's running and each waiting piece's place in line; the server
+      works on one piece at a time. Your columns have a <b>Start</b> button that opens the first piece waiting there. When
+      several pieces wait at the same step, the piece's page lists them at the top, and the button at the bottom finishes this
+      one and opens the next (<b>Write out, then next</b> or <b>Build, then next</b>). Clear a whole column in one go while
+      the server works through the pieces behind you. <b>▤ Grid</b> shows all pieces as cards instead.</p>
     <pre>photo / PDF / tab / MIDI / .flp → parts → notes → MuseScore → .mscz .pdf .mp3 .mxl .mid .gp5</pre>
 
     <h2 id="signin">Signing in</h2>
@@ -68,9 +84,10 @@
         write out and press <b>Write out the notes</b>. In step 3, pick each one's MuseScore instrument and part name, then
         build.</li>
       <li><b>Quick</b> (every instrument heard, or just the bass, drums, vocals, guitar or piano): no picking. Each
-        recording goes straight to a score. Drop a whole stack of songs at once and each becomes its own piece, built one
-        after another.</li>
+        recording goes straight to a score.</li>
     </ul>
+    <p>Drop a whole stack of songs at once and each becomes its own piece. They are all listened to, one after another, then
+      wait together in <b>What to make</b> on the board: go through them there, then through <b>Review</b>.</p>
     <p>How each instrument is written out:</p>
     <ul>
       <li><b>Single line</b> (bass, vocals, a lead): the pitch is followed one note at a time.</li>

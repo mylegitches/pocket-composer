@@ -285,6 +285,8 @@ async function loadProjects() {
       api(`/api/jobs/${p.job.id}`).then(jobFinished).catch(() => {});
     }
   }
+  if (state.page === "project" && state.view === "edit" && state.project && state.step) setStep(state.step); // queue bar, Next
+  renderBoard();
   if (list.some((p) => p.job && (p.job.state === "running" || p.job.state === "queued"))) {
     listTimer = setTimeout(loadProjects, 2500);
   }
@@ -296,6 +298,7 @@ function setTitle(section) {
 }
 
 function showPage(which) {
+  state.page = which;
   if (which === "settings") setTitle("Settings");
   else if (which === "profile") setTitle("Profile");
   else if (which === "home") setTitle("Pieces");
@@ -358,6 +361,7 @@ function openSettings() {
 async function openProject(name, view = "edit", force = false) {
   const same = state.current === name && state.project?.name === name;
   if (!same) state.step = null; // a different piece opens at the step it's up to
+  if (!same) $("#step-next").disabled = true; // until it has loaded: a press now would act on the last piece
   state.current = name;
   showPage("project");
   $("#pname").textContent = name;
@@ -402,6 +406,7 @@ function render(p) {
   if (kind === "flp" || kind === "audio") renderMapping(p);
   renderOutputs(p);
   stepSummaries(p);
+  if (!state.list) loadProjects().then(() => setStep(state.step));
   // Show the job card while it runs, or if the last one failed; a finished job's card isn't needed.
   showJob(p.job && p.job.state !== "done" ? p.job : null);
   setView(state.view || "edit");
@@ -497,12 +502,159 @@ function setStep(step) {
     a.setAttribute("aria-current", a.dataset.step === step ? "step" : "false");
   });
   const i = STEPS.indexOf(step);
+  $("#step-next").disabled = false;
   $("#step-back").hidden = i === 0;
   $("#step-next").hidden = i === STEPS.length - 1;
   const p = state.project;
   const writeFirst = p?.kind === "audio" && step === "choose" && !p.audio.transcribed;
   $("#step-next").textContent = writeFirst ? (p.audio.analyzed ? "Write out the notes →" : "Find the instruments →")
     : `Next: ${$(`#steps [data-step="${STEPS[i + 1]}"] span`)?.textContent || ""} →`;
+  const q = queuePos(p);
+  if (q && step === "choose" && p.audio?.analyzed) $("#step-next").textContent = `Write out, then next: ${q.next.name} →`;
+  if (q && step === "review") $("#step-next").textContent = `Build, then next: ${q.next.name} →`;
+  renderQueue(p);
+}
+
+// ---------------------------------------------------------------- the board
+// One column per stage, alternating between the server's work and yours; each piece is a card moving across.
+
+const LANES = [
+  { id: "prepare", title: "Listening", who: "server", note: "Splitting recordings into instruments" },
+  { id: "choose", title: "What to make", who: "you", note: "Pick what to write out" },
+  { id: "writeout", title: "Writing out", who: "server", note: "Notes, chords and drum hits; finding parts" },
+  { id: "review", title: "Review", who: "you", note: "Check instruments and names, then build" },
+  { id: "build", title: "Building", who: "server", note: "The score, its audio and the Play screen" },
+  { id: "done", title: "Done", who: "", note: "Ready to play and download" },
+];
+const VIEW_KEY = "pocketcomposer.piecesView";
+const JOB_WORDS = { analyze: "listening", detect: "finding parts", transcribe: "writing out", convert: "building",
+  playback: "getting ready to play", parts: "making parts" };
+const cardStep = { prepare: "input", choose: "choose", writeout: "choose", review: "review", build: "build", done: "build" };
+
+function piecesView() { return localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "board"; }
+
+function setPiecesView(v) {
+  localStorage.setItem(VIEW_KEY, v);
+  renderBoard();
+}
+
+function renderBoard() {
+  const list = state.list || [];
+  const board = piecesView() === "board" && list.length > 0;
+  $("#board").hidden = !board;
+  $("#pieces").hidden = board;
+  $("#view-board").classList.toggle("active", board || piecesView() === "board");
+  $("#view-grid").classList.toggle("active", piecesView() === "grid");
+  if (!board) return;
+  const box = $("#board");
+  box.innerHTML = "";
+  for (const lane of LANES) {
+    let cards = list.filter((p) => p.lane === lane.id);
+    if (lane.who === "server") {
+      const rank = (p) => p.job?.state === "running" ? 0 : p.job?.place || 999;
+      cards.sort((a, b) => rank(a) - rank(b));
+    } else if (lane.id === "done") cards.sort((a, b) => laneTime(b) - laneTime(a));
+    else cards.sort((a, b) => laneTime(a) - laneTime(b));
+    const col = document.createElement("section");
+    col.className = `lane lane-${lane.who || "done"}`;
+    col.setAttribute("aria-label", lane.title);
+    col.innerHTML = `<div class="lane-head"><div><b class="lane-title"></b> <span class="lane-count"></span></div>
+      <small class="lane-who"></small></div><p class="lane-note"></p><div class="lane-cards"></div>`;
+    $(".lane-title", col).textContent = lane.title;
+    $(".lane-count", col).textContent = cards.length || "";
+    $(".lane-who", col).textContent = lane.who === "server" ? "⚙ Server" : lane.who === "you" ? "👤 You" : "✓";
+    $(".lane-note", col).textContent = lane.note;
+    if (lane.who === "you" && cards.length) {
+      const go = document.createElement("a");
+      go.className = "button primary small-btn lane-go";
+      go.href = hashFor(cards[0].name, lane.id);
+      go.textContent = cards.length > 1 ? `Start: ${cards.length} waiting →` : "Open →";
+      $(".lane-head", col).append(go);
+    }
+    for (const p of cards) $(".lane-cards", col).append(boardCard(p, lane));
+    if (!cards.length) $(".lane-cards", col).innerHTML = `<p class="lane-empty">Nothing here</p>`;
+    box.append(col);
+  }
+}
+
+function boardCard(p, lane) {
+  const a = document.createElement("a");
+  a.className = "board-card";
+  a.href = lane.id === "done" && p.audio ? hashFor(p.name, "play") : hashFor(p.name, cardStep[lane.id]);
+  a.innerHTML = `<span class="bc-top"><span class="bc-kind" aria-hidden="true"></span><span class="bc-name"></span></span>
+    <span class="bc-status"></span>`;
+  $(".bc-kind", a).textContent = KIND_ICON[p.kind] || "♪";
+  $(".bc-name", a).textContent = p.name;
+  const st = $(".bc-status", a), j = p.job;
+  if (j?.state === "running") {
+    st.textContent = `${JOB_WORDS[j.kind] || "working"} ${Math.round((j.progress || 0) * 100)}%`;
+    st.className = "bc-status busy";
+    const bar = document.createElement("span");
+    bar.className = "bc-bar";
+    bar.innerHTML = `<span style="width:${Math.round((j.progress || 0) * 100)}%"></span>`;
+    a.append(bar);
+  } else if (j?.state === "queued") {
+    st.textContent = j.place ? `${ordinal(j.place)} in line` : "waiting";
+    st.className = "bc-status busy";
+  } else if (j?.state === "failed" && lane.id !== "done") {
+    st.textContent = j.error === "Cancelled" ? "cancelled" : `⚠ ${JOB_WORDS[j.kind] || "job"} failed`;
+    st.className = "bc-status bad";
+    a.title = j.error || "";
+  } else {
+    st.textContent = lane.id === "done" ? (p.audio ? "▶ ready to play" : "✓ built")
+      : `${KIND_LABEL[p.kind] || p.kind}`;
+  }
+  a.ondblclick = (e) => { e.preventDefault(); renameProject(p.name); };
+  return a;
+}
+
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+
+// ---------------------------------------------------------------- the board's queues, from a piece's page
+// Choose and Review are queues of pieces waiting for you. Finishing a piece there (Write out, Build) opens the
+// next one waiting in the same column, so a whole stage can be done in one go while the server works.
+
+const LANE_STEP = { choose: "choose", review: "review" };
+
+function laneQueue(lane) {
+  return (state.list || []).filter((p) => p.lane === lane).sort((a, b) => laneTime(a) - laneTime(b));
+}
+const laneTime = (p) => p.job?.finished || p.job?.started || p.added || 0;
+
+// Where this piece is in its column's queue, when others are waiting there with it.
+function queuePos(p) {
+  const step = state.step;
+  if (!p || !LANE_STEP[step] || !state.list) return null;
+  const q = laneQueue(step);
+  const i = q.findIndex((x) => x.name === p.name);
+  const others = [...q.slice(i + 1), ...q.slice(0, Math.max(i, 0))].filter((x) => x.name !== p.name);
+  if (!others.length) return null;
+  return { step, list: q, next: others[0] };  // the one after this, then round to the start
+}
+
+function renderQueue(p) {
+  const g = queuePos(p);
+  $("#tracks").hidden = !g;
+  if (!g) return;
+  const label = { choose: "What to make", review: "Review" }[g.step];
+  $("#track-pos").textContent = `Waiting at ${label}: ${g.list.length}`;
+  const box = $("#track-list");
+  box.innerHTML = "";
+  g.list.forEach((m, i) => {
+    const a = document.createElement("a");
+    a.className = "track" + (m.name === p.name ? " current" : "");
+    a.href = hashFor(m.name, g.step);
+    if (m.name === p.name) a.setAttribute("aria-current", "true");
+    a.innerHTML = `<b>${i + 1}</b><span class="track-name"></span>`;
+    $(".track-name", a).textContent = m.name;
+    box.append(a);
+  });
+}
+
+function nextInQueue(name) {
+  location.hash = hashFor(name, state.step);
+  scrollTo({ top: 0, behavior: "smooth" });
+  return true;
 }
 
 function goStep(step) {
@@ -514,6 +666,9 @@ function goStep(step) {
 async function stepNext() {
   const p = state.project;
   const i = STEPS.indexOf(state.step);
+  const q = queuePos(p);
+  if (q && state.step === "choose" && p.audio?.analyzed) return writeOutNotes(q.next.name);
+  if (q && state.step === "review") return convert(q.next.name);
   if (p?.kind === "audio" && state.step === "choose" && !p.audio.transcribed) {
     return p.audio.analyzed ? writeOutNotes() : listenForInstruments();
   }
@@ -688,13 +843,18 @@ function audioChoiceChanged() {
   setStep(state.step);
 }
 
-async function writeOutNotes() {
+async function writeOutNotes(next = null) {
   const choice = audioChoice();
   if (!choice.stems.length) return toast("Tick at least one instrument", true);
   try {
     const j = await api(`/api/projects/${encodeURIComponent(state.current)}/transcribe`, {
       method: "POST", body: JSON.stringify(choice),
     });
+    if (typeof next === "string") {  // working the Choose queue: on to the next piece waiting there
+      toast(`${state.current}: writing out. Next: ${next}.`);
+      await loadProjects();
+      return nextInQueue(next);
+    }
     await openProject(state.current, "choose", true);
     showJob(j);
     loadProjects();
@@ -1930,7 +2090,7 @@ async function reset() {
   } catch (e) { toast(e.message, true); }
 }
 
-async function convert() {
+async function convert(next = null) {
   const btn = $("#convert");
   const formats = [...document.querySelectorAll(".formats input:checked")].map((i) => i.value);
   btn.disabled = true;
@@ -1952,6 +2112,12 @@ async function convert() {
     const p = await api(`/api/projects/${encodeURIComponent(state.current)}/convert`, {
       method: "POST", body: JSON.stringify(body),
     });
+    if (typeof next === "string") {  // working the Review queue: on to the next piece waiting there
+      toast(`${p.name}: building. Next: ${next}.`);
+      await loadProjects();
+      nextInQueue(next);
+      return;
+    }
     render(p);
     showJob(p.job);
     loadProjects();
@@ -1980,7 +2146,8 @@ async function upload(fileList) {
     await loadProjects();
     if (p.created && p.created.length > 1) {
       toast(`${p.created.length} recordings added. ` + ($("#audio-mode").value
-        ? "Each one is being written out, one after another." : "Each is being listened to in turn."));
+        ? "Each one is being written out, one after another."
+        : "Each is being listened to in turn. Pick the instruments for each track, then they're all written out together."));
     }
     const h = "#" + encodeURIComponent(p.name);
     if (location.hash === h) openProject(p.name); else location.hash = h;
@@ -2308,6 +2475,8 @@ async function init() {
     finally { btn.disabled = false; btn.textContent = "Add"; }
   };
   $("#delete").onclick = deleteProject;
+  $("#view-board").onclick = () => setPiecesView("board");
+  $("#view-grid").onclick = () => setPiecesView("grid");
   $("#rename").onclick = () => renameProject();
   $("#detect-ai").onclick = () => detectParts(true);
   $("#detect-ocr").onclick = () => detectParts(false);

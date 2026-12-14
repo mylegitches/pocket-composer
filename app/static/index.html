@@ -33,8 +33,15 @@
             <p class="eyebrow">Your music</p>
             <h1 class="page-title">Pieces</h1>
           </div>
-          <a class="button primary" href="#:new">＋ New piece</a>
+          <div class="actions">
+            <div class="seg" role="group" aria-label="Show pieces as">
+              <button type="button" id="view-board" class="seg-btn" title="Columns for each stage, pieces moving across">▦ Board</button>
+              <button type="button" id="view-grid" class="seg-btn" title="All pieces as cards">▤ Grid</button>
+            </div>
+            <a class="button primary" href="#:new">＋ New piece</a>
+          </div>
         </div>
+        <div id="board" class="board" hidden></div>
         <ul id="pieces" class="pieces"></ul>
       </section>
 
@@ -237,6 +244,11 @@
         </div>
 
         <div id="edit-view">
+        <!-- The board column this piece waits in, when others wait there too: work through them in turn. -->
+        <nav id="tracks" class="track-bar" aria-label="Queue at this step" hidden>
+          <span id="track-pos" class="track-pos"></span>
+          <div id="track-list" class="track-list"></div>
+        </nav>
         <nav class="steps" id="steps" aria-label="Steps">
           <a class="step-tab" data-step="input"><b>1</b><span>Input</span><small id="sum-input"></small></a>
           <a class="step-tab" data-step="choose"><b>2</b><span>What to make</span><small id="sum-choose"></small></a>

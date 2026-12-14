@@ -717,6 +717,39 @@ def instrument_preview(ins_id: str):
 
 # ---------------------------------------------------------------- projects
 
+# The Pieces board: every piece sits in one column, the stage it's at. The columns alternate between work the
+# server does (a job) and work waiting for you; each is a queue, oldest first.
+LANES = ["prepare", "choose", "writeout", "review", "build", "done"]
+JOB_LANE = {"analyze": "prepare", "detect": "writeout", "transcribe": "writeout", "convert": "build",
+            "playback": "build", "parts": "build"}
+
+
+def _waiting_for_you(name: str, d: Path, kind: str) -> str:
+    """The step a piece with no job running is at."""
+    if kind == "audio":
+        if audio.analysis(_work(name)) is None:
+            return "prepare"  # not listened to yet (or the listening failed)
+        return "review" if _audio_summary(name, d)["audio"]["transcribed"] else "choose"
+    if kind == "scan":
+        return "review" if sheet.load_plan(d) or sheet.read_as(d) == "tab" else "choose"
+    if kind == "tab":
+        return "choose"
+    return "review"  # FL projects (instruments to check), MusicXML / MIDI (straight to Build)
+
+
+def _lane(name: str, d: Path, kind: str, converted: bool) -> str:
+    j = _active_job(name)
+    if j:
+        return JOB_LANE.get(j["kind"], "build")
+    return "done" if converted else _waiting_for_you(name, d, kind)
+
+
+def _queue_place(job_id: str) -> int:
+    """1 = next to run once the running job is done."""
+    queued = sorted((j for j in JOBS.values() if j["state"] == "queued"), key=lambda j: j["started"])
+    return next((i + 1 for i, j in enumerate(queued) if j["id"] == job_id), 0)
+
+
 @app.get("/api/projects")
 def list_projects() -> list[dict]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -729,12 +762,20 @@ def list_projects() -> list[dict]:
             continue
         outs = _outputs(d.name, _stem(d.name, kind, files))
         last = _last_job(d.name)
-        out.append({"name": d.name, "kind": kind, "file": files[0].name,
-                    "converted": any(o["kind"] in ("mscz", "pdf", "mp3") and not o["part"] for o in outs),
+        converted = any(o["kind"] in ("mscz", "pdf", "mp3") and not o["part"] for o in outs)
+        try:
+            lane = _lane(d.name, d, kind, converted)
+        except Exception:  # an unreadable piece still shows, where it can be opened and fixed
+            traceback.print_exc()
+            lane = "choose"
+        out.append({"name": d.name, "kind": kind, "file": files[0].name, "lane": lane,
+                    "added": d.stat().st_ctime,
+                    "converted": converted,
                     "audio": any(o["kind"] == "mp3" and not o["part"] for o in outs),
                     "updated": max((o["mtime"] for o in outs), default=d.stat().st_mtime),
                     "busy": _active_job(d.name) is not None,
-                    "job": {k: last[k] for k in ("id", "kind", "state", "progress", "error")} if last else None})
+                    "job": {**{k: last[k] for k in ("id", "kind", "state", "progress", "error", "started", "finished")},
+                            "place": _queue_place(last["id"]) if last["state"] == "queued" else 0} if last else None})
     return out
 
 
