@@ -287,6 +287,7 @@ async function loadProjects() {
   }
   if (state.page === "project" && state.view === "edit" && state.project && state.step) setStep(state.step); // queue bar, Next
   renderBoard();
+  convertLabel();
   if (list.some((p) => p.job && (p.job.state === "running" || p.job.state === "queued"))) {
     listTimer = setTimeout(loadProjects, 2500);
   }
@@ -966,6 +967,9 @@ let jobTimer = 0;
 function showJob(job) {
   clearTimeout(jobTimer);
   const box = $("#job");
+  // Only this piece's own work blocks Build; other pieces' jobs just mean it waits its turn in the queue.
+  $("#convert").disabled = false;
+  convertLabel();
   if (!job) { box.hidden = true; return; }
   box.hidden = false;
   const running = job.state === "queued" || job.state === "running";
@@ -1511,7 +1515,7 @@ async function openPlay() {
     return;
   }
   // Ready, maybe with the one-line layout and per-instrument audio still being made in the background.
-  if (busy) showJob(d.job); else if (state.project?.job?.state !== "failed") $("#job").hidden = true;
+  if (busy) showJob(d.job); else if (state.project?.job?.state !== "failed") showJob(null);
   const sameAudio = play.name === name && play.data?.audio === d.audio &&
     JSON.stringify(play.data?.instruments?.map((i) => i.stem)) === JSON.stringify(d.instruments.map((i) => i.stem));
   if (play.name !== name) { play.muted = new Set(); play.hidden = new Set(); }
@@ -2118,6 +2122,7 @@ async function convert(next = null) {
       nextInQueue(next);
       return;
     }
+    if (state.current !== p.name) { loadProjects(); return; }  // moved on to another piece meanwhile
     render(p);
     showJob(p.job);
     loadProjects();
@@ -2126,8 +2131,18 @@ async function convert(next = null) {
     toast(e.message, true);
   } finally {
     btn.textContent = "Build the score";
+    convertLabel();
     btn.disabled = !$("#job").hidden && !$("#job-spin").hidden;
   }
+}
+
+// "Add to the build queue" when other pieces are working, so it's clear Build waits its turn rather than failing.
+function convertLabel() {
+  const btn = $("#convert");
+  if (!btn || btn.querySelector(".spinner")) return;
+  const others = (state.list || []).filter((p) => p.name !== state.current
+    && (p.job?.state === "queued" || p.job?.state === "running")).length;
+  btn.textContent = others ? `Add to the build queue (${others} ahead)` : "Build the score";
 }
 
 const AUDIO_RE = /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|aiff?|wma|webm)$/i;
