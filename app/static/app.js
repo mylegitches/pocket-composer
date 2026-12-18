@@ -369,8 +369,11 @@ async function openProject(name, view = "edit", force = false) {
   if (same && !force) { setView(view); return; }
   state.view = view;
   try {
-    render(await api(`/api/projects/${encodeURIComponent(name)}`));
+    const p = await api(`/api/projects/${encodeURIComponent(name)}`);
+    if (state.current !== name) return;  // another piece was opened while this one loaded
+    render(p);
   } catch (e) {
+    if (state.current === name) $("#step-next").disabled = false;
     toast(e.message, true);
   }
 }
@@ -407,7 +410,7 @@ function render(p) {
   if (kind === "flp" || kind === "audio") renderMapping(p);
   renderOutputs(p);
   stepSummaries(p);
-  if (!state.list) loadProjects().then(() => setStep(state.step));
+  if (!state.list) loadProjects();  // the queue bar and "then next" need the list; loadProjects redraws the step
   // Show the job card while it runs, or if the last one failed; a finished job's card isn't needed.
   showJob(p.job && p.job.state !== "done" ? p.job : null);
   setView(state.view || "edit");
@@ -605,7 +608,6 @@ function boardCard(p, lane) {
     st.textContent = lane.id === "done" ? (p.audio ? "▶ ready to play" : "✓ built")
       : `${KIND_LABEL[p.kind] || p.kind}`;
   }
-  a.ondblclick = (e) => { e.preventDefault(); renameProject(p.name); };
   return a;
 }
 
@@ -628,7 +630,8 @@ function queuePos(p) {
   if (!p || !LANE_STEP[step] || !state.list) return null;
   const q = laneQueue(step);
   const i = q.findIndex((x) => x.name === p.name);
-  const others = [...q.slice(i + 1), ...q.slice(0, Math.max(i, 0))].filter((x) => x.name !== p.name);
+  if (i < 0) return null;  // this piece isn't waiting at this step (already past it, or busy)
+  const others = [...q.slice(i + 1), ...q.slice(0, i)];
   if (!others.length) return null;
   return { step, list: q, next: others[0] };  // the one after this, then round to the start
 }
@@ -847,16 +850,19 @@ function audioChoiceChanged() {
 async function writeOutNotes(next = null) {
   const choice = audioChoice();
   if (!choice.stems.length) return toast("Tick at least one instrument", true);
+  const name = state.current;
   try {
-    const j = await api(`/api/projects/${encodeURIComponent(state.current)}/transcribe`, {
+    const j = await api(`/api/projects/${encodeURIComponent(name)}/transcribe`, {
       method: "POST", body: JSON.stringify(choice),
     });
     if (typeof next === "string") {  // working the Choose queue: on to the next piece waiting there
-      toast(`${state.current}: writing out. Next: ${next}.`);
+      toast(`${name}: writing out. Next: ${next}.`);
       await loadProjects();
       return nextInQueue(next);
     }
-    await openProject(state.current, "choose", true);
+    if (state.current !== name) { loadProjects(); return; }  // moved on to another piece meanwhile
+    await openProject(name, "choose", true);
+    if (state.current !== name) return;
     showJob(j);
     loadProjects();
   } catch (e) { toast(e.message, true); }
@@ -968,7 +974,8 @@ function showJob(job) {
   clearTimeout(jobTimer);
   const box = $("#job");
   // Only this piece's own work blocks Build; other pieces' jobs just mean it waits its turn in the queue.
-  $("#convert").disabled = false;
+  // While a Build press is still being sent (its spinner shows), leave the button alone.
+  if (!$("#convert").querySelector(".spinner")) $("#convert").disabled = false;
   convertLabel();
   if (!job) { box.hidden = true; return; }
   box.hidden = false;
@@ -999,7 +1006,7 @@ function showJob(job) {
   const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
   log.textContent = job.log.join("\n");
   if (atEnd) log.scrollTop = log.scrollHeight;
-  $("#convert").disabled = running;
+  if (running) $("#convert").disabled = true;
   if (running) {
     jobTimer = setTimeout(async () => {
       try {

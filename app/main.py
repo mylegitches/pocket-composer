@@ -737,23 +737,53 @@ def _waiting_for_you(name: str, d: Path, kind: str) -> str:
     return "review"  # FL projects (instruments to check), MusicXML / MIDI (straight to Build)
 
 
+_WAITING: dict[str, tuple[tuple, str]] = {}  # piece -> (what its files looked like, the step it's at)
+
+
+def _files_signature(*dirs: Path) -> tuple:
+    """Names, sizes and times of the files in these folders: changes whenever anything in them is written."""
+    sig = []
+    for folder in dirs:
+        try:
+            with os.scandir(folder) as it:
+                for e in it:
+                    if e.is_file():
+                        st = e.stat()
+                        sig.append((folder.name, e.name, st.st_size, st.st_mtime_ns))
+        except OSError:
+            continue
+    return tuple(sorted(sig))
+
+
 def _lane(name: str, d: Path, kind: str, converted: bool) -> str:
     j = _active_job(name)
     if j:
         return JOB_LANE.get(j["kind"], "build")
-    return "done" if converted else _waiting_for_you(name, d, kind)
+    if converted:
+        return "done"
+    # Working this out reads every written-out part of a recording; the list is polled every few seconds,
+    # so it's only redone when the piece's files change.
+    work = _work(name)
+    sig = (kind, _files_signature(d, work, work / audio.NOTES_DIR))
+    hit = _WAITING.get(name)
+    if hit and hit[0] == sig:
+        return hit[1]
+    lane = _waiting_for_you(name, d, kind)
+    _WAITING[name] = (sig, lane)
+    return lane
 
 
-def _queue_place(job_id: str) -> int:
-    """1 = next to run once the running job is done."""
+def _queue_places() -> dict[str, int]:
+    """Job id -> place in line; 1 = next to run once the running job is done."""
     queued = sorted((j for j in JOBS.values() if j["state"] == "queued"), key=lambda j: j["started"])
-    return next((i + 1 for i, j in enumerate(queued) if j["id"] == job_id), 0)
+    return {j["id"]: i + 1 for i, j in enumerate(queued)}
 
 
 @app.get("/api/projects")
 def list_projects() -> list[dict]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     out = []
+    places = _queue_places()
     for d in sorted(DATA_DIR.iterdir(), key=lambda p: p.name.lower()):
         if not d.is_dir():
             continue
@@ -769,13 +799,14 @@ def list_projects() -> list[dict]:
             traceback.print_exc()
             lane = "choose"
         out.append({"name": d.name, "kind": kind, "file": files[0].name, "lane": lane,
-                    "added": d.stat().st_ctime,
+                    # when it was added: the uploaded file's time (a folder's ctime moves on Linux whenever it changes)
+                    "added": files[0].stat().st_mtime,
                     "converted": converted,
                     "audio": any(o["kind"] == "mp3" and not o["part"] for o in outs),
                     "updated": max((o["mtime"] for o in outs), default=d.stat().st_mtime),
                     "busy": _active_job(d.name) is not None,
                     "job": {**{k: last[k] for k in ("id", "kind", "state", "progress", "error", "started", "finished")},
-                            "place": _queue_place(last["id"]) if last["state"] == "queued" else 0} if last else None})
+                            "place": places.get(last["id"], 0)} if last else None})
     return out
 
 
