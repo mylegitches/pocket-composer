@@ -807,6 +807,8 @@ def list_projects() -> list[dict]:
                     "busy": _active_job(d.name) is not None,
                     "job": {**{k: last[k] for k in ("id", "kind", "state", "progress", "error", "started", "finished")},
                             "place": places.get(last["id"], 0)} if last else None})
+    for gone in set(_WAITING) - {p["name"] for p in out}:  # deleted or renamed pieces
+        _WAITING.pop(gone, None)
     return out
 
 
@@ -1108,7 +1110,7 @@ def project_from_library(body: LibraryIn) -> dict:
     if d.exists():
         shutil.rmtree(d)
     d.mkdir(parents=True)
-    shutil.copy2(src, d / f"{stem}{ext}")
+    shutil.copyfile(src, d / f"{stem}{ext}")  # a fresh file time: it's when the piece was added (queue order)
     return _check_new_project(d, stem, src.name)
 
 
